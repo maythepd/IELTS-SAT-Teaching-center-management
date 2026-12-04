@@ -1,0 +1,1139 @@
+=============================================================================================================================================
+IELTS & SAT TEACHING CENTER MANAGEMENT — MAJOR MVC FILES REFERENCE (ATTRIBUTES & METHODS)
+Generated: 2026-12-04 | Total Major Architecture Files Documented: 41 (minor wrappers/boilerplate/test scripts omitted)
+=============================================================================================================================================
+
+[1/41] vela-web/backend/src/models/AccountModel.ts
+Layer      : Backend / Models
+Summary    : AccountModel class managing staff/student accounts and granular permission overrides.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                    |
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------------+
+  | tableName                 | string                      | private       | Target SQL table name ('account')                              |
+  | permissionCodes           | readonly string[]           | public        | Supported 8 teacher/manager feature override permission codes  |
+  | accessService             | AccessService               | private       | Cross-cutting audit logging dependency                         |
+  | accountModel              | AccountModel                | public        | Singleton AccountModel instance                                |
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------------+
+
+  B. Methods
+  +---------------------------------+----------------------------------------+-------------------------+---------------+------------------------------------------------------------------------------+
+  | Method                          | Input                                  | Output                  | Accessibility | Description                                                                  |
+  +---------------------------------+----------------------------------------+-------------------------+---------------+------------------------------------------------------------------------------+
+  | constructor(access)             | access: AccessService                  | AccountModel Instance   | public        | Initializes AccountModel with tableName, permissionCodes, and AccessService  |
+  | findAll()                       | None                                   | List of accounts        | public        | Lists all user accounts joined with teacher_id and student_id                |
+  | save(user, body, id)            | user: User, body: Object, id: Integer  | Account ID              | public        | Creates or updates an account and role profile row inside a transaction      |
+  | getPermissions(accountId)       | accountId: Integer                     | List of permissions     | public        | Fetches permission overrides from account_permission                         |
+  | setPermissions(user, id, body)  | user: User, id: Integer, body: Object  | Success/Failure         | public        | Replaces account_permission rows and records PERMISSION_EDIT audit           |
+  | checkPermission(user, code)     | user: User, code: String               | Success/Failure         | public        | Throws 403 PERMISSION_DENIED if account override disables the code           |
+  +---------------------------------+----------------------------------------+-------------------------+---------------+------------------------------------------------------------------------------+
+
+
+[2/41] vela-web/backend/src/models/AuthModel.ts
+Layer      : Backend / Models
+Summary    : AuthModel class handling registration, email verification, password/MFA login, sessions, and parent consent.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | sessionTtlHours           | number                      | private       | Session lifetime in hours (12)                          |
+  | minPasswordLength         | number                      | private       | Minimum allowed password length (6)                     |
+  | maxPasswordLength         | number                      | private       | Maximum allowed password length (128)                   |
+  | mailService               | MailService                 | private       | Outbox mail queueing service dependency                 |
+  | authModel                 | AuthModel                   | public        | Singleton AuthModel instance                            |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------------------------------------+------------------------------------------------------------------------------+-------------------------+---------------+---------------------------------------------------------------------------------+
+  | Method                                                | Input                                                                        | Output                  | Accessibility | Description                                                                     |
+  +-------------------------------------------------------+------------------------------------------------------------------------------+-------------------------+---------------+---------------------------------------------------------------------------------+
+  | constructor(mail)                                     | mail: MailService                                                            | AuthModel Instance      | public        | Initializes AuthModel constraints and MailService dependency                    |
+  | currentUser(rawToken, checkExpiry)                    | rawToken: String, checkExpiry: Boolean                                       | User Object             | public        | Resolves active session cookie token to user profile and checks student expiry  |
+  | checkStudentExpiry(id)                                | id: Integer                                                                  | Success/Failure         | private       | Rejects access with 403 ACCESS_EXPIRED 3 months after last class ended          |
+  | validPassword(value)                                  | value: String                                                                | String                  | private       | Validates password string length (6–128 chars) or throws WEAK_PASSWORD          |
+  | issueToken(accountId, purpose, payload, minutes, tx)  | accountId: Integer, purpose: String, payload: Any, minutes: Number, tx: Any  | String                  | public        | Generates random token, stores SHA-256 hash and sealed payload                  |
+  | register(body)                                        | body: Object                                                                 | Success/Failure         | public        | Creates pending account/role record and queues email verification link          |
+  | verify(raw)                                           | raw: String                                                                  | Success/Failure         | public        | Consumes VERIFY or PARENT_CONSENT token and activates eligible accounts         |
+  | login(body)                                           | body: Object                                                                 | Session Object          | public        | Verifies email/password and either issues session or sends 6-digit MFA OTP      |
+  | finishLogin(body)                                     | body: Object                                                                 | Session Object          | public        | Verifies MFA challenge + OTP with max 5 attempts and creates session            |
+  | newSession(id)                                        | id: Integer                                                                  | Session Object          | private       | Inserts login_session with CSRF token and returns session payload               |
+  | forgot(body)                                          | body: Object                                                                 | Success/Failure         | public        | Queues password reset email for active account without leaking existence        |
+  | reset(body)                                           | body: Object                                                                 | Success/Failure         | public        | Validates RESET token, updates password hash, and revokes all sessions          |
+  | profile(user, body)                                   | user: User, body: Object                                                     | Profile Object          | public        | Reads or updates profile info (name, email, phone, DOB) and parent contacts     |
+  | parentContact(user, body)                             | user: User, body: Object                                                     | Success/Failure         | public        | Requests or revokes parent consent for receiving post-class report emails       |
+  | deleteSession(rawToken)                               | rawToken: String                                                             | Success/Failure         | public        | Deletes hashed login session token from database on logout                      |
+  +-------------------------------------------------------+------------------------------------------------------------------------------+-------------------------+---------------+---------------------------------------------------------------------------------+
+
+
+[3/41] vela-web/backend/src/models/CourseModel.ts
+Layer      : Backend / Models
+Summary    : CourseModel class managing IELTS/SAT courses, public catalog, class cohorts, and teacher assignments.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | courseTable               | string                      | private       | Primary SQL table name ('course')                       |
+  | classTable                | string                      | private       | Class cohort SQL table name ('class_group')             |
+  | accessService             | AccessService               | private       | Authorization and audit logging dependency              |
+  | courseModel               | CourseModel                 | public        | Singleton CourseModel instance                          |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +--------------------------------------+-----------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Method                               | Input                                                     | Output                  | Accessibility | Description                                                                       |
+  +--------------------------------------+-----------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | constructor(access)                  | access: AccessService                                     | CourseModel Instance    | public        | Initializes CourseModel with table names and AccessService                        |
+  | listCourses(user, search)            | user: User, search: String                                | List of courses         | public        | Queries courses and joined class cohorts filtered by keyword and role             |
+  | listPublicCatalog(keyword)           | keyword: String                                           | List of courses         | public        | Returns active courses with OPEN class groups for public catalog                  |
+  | courseDetail(id)                     | id: Integer                                               | Course Details          | public        | Returns course metadata with row_version and child classes                        |
+  | saveCourse(user, body, id)           | user: User, body: Object, id: Integer                     | Course ID               | public        | Creates or optimistically updates course record with IELTS/SAT target validation  |
+  | saveClass(user, courseId, body, id)  | user: User, courseId: Integer, body: Object, id: Integer  | Class ID                | public        | Creates or updates class group, fee, dates, and assigned teacher                  |
+  | listClasses(user)                    | user: User                                                | List of classes         | public        | Lists classes scoped to Manager, assigned Teacher, or enrolled Student            |
+  | classDetail(user, id)                | user: User, id: Integer                                   | Class Details           | public        | Returns class details and enrolled student roster (for staff)                     |
+  +--------------------------------------+-----------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+
+
+[4/41] vela-web/backend/src/models/DashboardModel.ts
+Layer      : Backend / Models
+Summary    : DashboardModel class aggregating KPIs, upcoming schedules, and pending action queues for Teachers and Managers.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | courseModel               | CourseModel                 | private       | Provides assigned classes list for teacher dashboard    |
+  | scheduleModel             | ScheduleSessionModel        | private       | Provides upcoming 30-day events                         |
+  | payrollModel              | PayrollModel                | private       | Computes teaching hours and estimated monthly income    |
+  | dashboardModel            | DashboardModel              | public        | Singleton DashboardModel instance                       |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +---------------------------------------------+-------------------------------------------------------------------------------+--------------------------+---------------+------------------------------------------------------------------------------------------------------------------+
+  | Method                                      | Input                                                                         | Output                   | Accessibility | Description                                                                                                      |
+  +---------------------------------------------+-------------------------------------------------------------------------------+--------------------------+---------------+------------------------------------------------------------------------------------------------------------------+
+  | constructor(courses, schedules, payroll)    | courses: CourseModel, schedules: ScheduleSessionModel, payroll: PayrollModel  | DashboardModel Instance  | public        | Injects Course, ScheduleSession, and Payroll models                                                              |
+  | getTeacherDashboard(user, requestedPeriod)  | user: User, requestedPeriod: String                                           | Dashboard Summary        | public        | Aggregates classes, ungraded submissions, missing feedback, hours, and estimated income                          |
+  | getManagerDashboard(requestedPeriod)        | requestedPeriod: String                                                       | Dashboard Summary        | public        | Aggregates student/teacher/class totals, monthly & all-time revenue, pending approvals, and email/backup health  |
+  +---------------------------------------------+-------------------------------------------------------------------------------+--------------------------+---------------+------------------------------------------------------------------------------------------------------------------+
+
+
+[5/41] vela-web/backend/src/models/EnrollmentPaymentModel.ts
+Layer      : Backend / Models
+Summary    : EnrollmentPaymentModel class handling enrollments, QR bank transfers, SePay webhook reconciliation, offline cash confirmations, and approvals.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | enrollmentTable           | string                      | private       | SQL table name ('enrollment')                           |
+  | paymentTable              | string                      | private       | SQL table name ('tuition_payment')                      |
+  | eventTable                | string                      | private       | SQL table name ('payment_event')                        |
+  | accessService             | AccessService               | private       | Audit logging dependency                                |
+  | enrollmentPaymentModel    | EnrollmentPaymentModel      | public        | Singleton EnrollmentPaymentModel instance               |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +----------------------------------------+---------------------------------------------+----------------------------------+---------------+----------------------------------------------------------------------------------+
+  | Method                                 | Input                                       | Output                           | Accessibility | Description                                                                      |
+  +----------------------------------------+---------------------------------------------+----------------------------------+---------------+----------------------------------------------------------------------------------+
+  | constructor(access)                    | access: AccessService                       | EnrollmentPaymentModel Instance  | public        | Initializes EnrollmentPaymentModel table names and AccessService                 |
+  | enroll(user, classId)                  | user: User, classId: Integer                | Enrollment Details               | public        | Creates student enrollment with fee snapshot and payment/contact status          |
+  | listStudentEnrollments(studentId)      | studentId: Integer                          | List of enrollments              | public        | Lists enrollments for one student ordered newest first                           |
+  | listAllEnrollments()                   | None                                        | List of enrollments              | public        | Lists all student enrollments for manager approval screen                        |
+  | enrollmentDetail(user, id)             | user: User, id: Integer                     | Enrollment Details               | public        | Returns enrollment plus linked tuition_payment records with ownership check      |
+  | requestPayment(user, id)               | user: User, id: Integer                     | Payment Details                  | public        | Creates/reuses PAY* reference and returns bank transfer & QR details             |
+  | updateEnrollment(id, tx)               | id: Integer, tx: Any                        | Success/Failure                  | private       | Synchronizes enrollment status once payment and manager approval are complete    |
+  | webhook(authorization, body)           | authorization: String, body: Object         | Success/Failure                  | public        | Authenticates SePay Apikey, logs payment_event idempotently, and marks PAID      |
+  | offline(user, id, body)                | user: User, id: Integer, body: Object       | Success/Failure                  | public        | Records Manager manual/offline tuition verification with mandatory note          |
+  | approveEnrollment(user, id, approved)  | user: User, id: Integer, approved: Boolean  | Success/Failure                  | public        | Approves paid student into class (enforcing 1:1 INDIVIDUAL capacity) or cancels  |
+  | listAllPayments()                      | None                                        | List of payments                 | public        | Lists all tuition_payment rows with student name and class code                  |
+  | listPaymentEvents()                    | None                                        | List of payment events           | public        | Lists top 200 incoming SePay payment webhook event logs                          |
+  +----------------------------------------+---------------------------------------------+----------------------------------+---------------+----------------------------------------------------------------------------------+
+
+
+[6/41] vela-web/backend/src/models/FileAssetModel.ts
+Layer      : Backend / Models
+Summary    : FileAssetModel class handling AES-256-GCM encrypted uploads/downloads and class-based file authorization.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                    |
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------------+
+  | tableName                 | string                      | private       | SQL table name ('file_asset')                                  |
+  | allowedMimeTypes          | ReadonlySet<string>         | private       | Set of 14 allowed document, image, audio, and WebM MIME types  |
+  | accessService             | AccessService               | private       | Class access verification dependency                           |
+  | fileAssetModel            | FileAssetModel              | public        | Singleton FileAssetModel instance                              |
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                   | Accessibility | Description                                                                   |
+  +-------------------------+---------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------+
+  | constructor(access)     | access: AccessService           | FileAssetModel Instance  | public        | Initializes MIME whitelist and AccessService dependency                       |
+  | upload(user, file)      | user: User, file: File          | File ID                  | public        | Validates MIME, encrypts bytes to disk with UUID key, inserts file_asset row  |
+  | download(user, id)      | user: User, id: Integer         | File Data                | public        | Checks uploader/class/student ownership and returns decrypted file buffer     |
+  +-------------------------+---------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------+
+
+
+[7/41] vela-web/backend/src/models/LearningModel.ts
+Layer      : Backend / Models
+Summary    : LearningModel class managing materials, assignments, student submissions, grading, scores, and skill targets.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | materialTable             | string                      | private       | SQL table name ('course_material')                      |
+  | assignmentTable           | string                      | private       | SQL table name ('assignment')                           |
+  | submissionTable           | string                      | private       | SQL table name ('assignment_submission')                |
+  | scoreTable                | string                      | private       | SQL table name ('assessment_score')                     |
+  | accessService             | AccessService               | private       | Class, teaching, and student access control dependency  |
+  | learningModel             | LearningModel               | public        | Singleton LearningModel instance                        |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +--------------------------------------------+----------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Method                                     | Input                                                    | Output                  | Accessibility | Description                                                                       |
+  +--------------------------------------------+----------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | constructor(access)                        | access: AccessService                                    | LearningModel Instance  | public        | Initializes LearningModel table names and AccessService                           |
+  | ownFile(user, id, tx)                      | user: User, id: Integer, tx: Any                         | Number                  | public        | Asserts file_id belongs to uploading user                                         |
+  | httpUrl(value)                             | value: String                                            | String                  | public        | Validates optional external URL uses http: or https: protocol                     |
+  | materials(user, classId)                   | user: User, classId: Integer                             | List of materials       | public        | Lists study materials for a class after verifying classAccess                     |
+  | saveMaterial(user, classId, body, id)      | user: User, classId: Integer, body: Object, id: Integer  | Success/Failure         | public        | Creates or updates course material with attached file, URL, or text               |
+  | assignments(user, classId)                 | user: User, classId: Integer                             | List of assignments     | public        | Lists assignments and student submission status for classId                       |
+  | assignmentDetail(user, id)                 | user: User, id: Integer                                  | Assignment Details      | public        | Returns assignment detail and linked reference materials                          |
+  | saveAssignment(user, classId, body, id)    | user: User, classId: Integer, body: Object, id: Integer  | Assignment ID           | public        | Creates/updates assignment, format rules, materials, and deadline calendar event  |
+  | validateSubmissionFormat(format, payload)  | format: String, payload: Object                          | Success/Failure         | private       | Enforces TEXT/LINK/FILE/AUDIO strict submission payload constraints               |
+  | submit(user, id, body)                     | user: User, id: Integer, body: Object                    | Submission ID           | public        | Validates deadline, format, and audio rules and records student submission        |
+  | listStudentSubmissions(studentId)          | studentId: Integer                                       | List of submissions     | public        | Lists all assignment submissions made by student                                  |
+  | submissions(user, id)                      | user: User, id: Integer                                  | List of submissions     | public        | Lists student submissions for one assignment (staff only)                         |
+  | submission(user, id)                       | user: User, id: Integer                                  | Submission Details      | public        | Fetches single submission detail checking student ownership or teachingAccess     |
+  | grade(user, id, body)                      | user: User, id: Integer, body: Object                    | Success/Failure         | public        | Validates metric score, saves grade/feedback, and upserts assessment_score        |
+  | progress(user, studentId, filters)         | user: User, studentId: Integer, filters: Object          | Progress Report         | public        | Returns filtered assessment scores, targets, and trend sufficiency flag           |
+  | assessmentDetail(user, studentId, id)      | user: User, studentId: Integer, id: Integer              | Assessment Details      | public        | Returns assessment score with linked submission or graded test answers            |
+  | setTarget(user, id, body)                  | user: User, id: Integer, body: Object                    | Success/Failure         | public        | Upserts student target band/score for a validated metric_code                     |
+  +--------------------------------------------+----------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+
+
+[8/41] vela-web/backend/src/models/PayrollModel.ts
+Layer      : Backend / Models
+Summary    : PayrollModel class calculating monthly teacher payroll, approving teaching sessions, and managing rate windows and bonuses.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | rateTable                 | string                      | private       | SQL table name ('teacher_rate')                         |
+  | bonusTable                | string                      | private       | SQL table name ('teacher_bonus')                        |
+  | accessService             | AccessService               | private       | Audit logging dependency                                |
+  | payrollModel              | PayrollModel                | public        | Singleton PayrollModel instance                         |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------------------+---------------------------------------------+-------------------------+---------------+-------------------------------------------------------------------------------------+
+  | Method                              | Input                                       | Output                  | Accessibility | Description                                                                         |
+  +-------------------------------------+---------------------------------------------+-------------------------+---------------+-------------------------------------------------------------------------------------+
+  | constructor(access)                 | access: AccessService                       | PayrollModel Instance   | public        | Initializes PayrollModel table names and AccessService                              |
+  | payroll(user, period)               | user: User, period: String                  | Payroll Summary         | public        | Computes recorded session amounts, effective hourly rates, and bonuses for YYYY-MM  |
+  | approveSession(user, id, approved)  | user: User, id: Integer, approved: Boolean  | Success/Failure         | public        | Approves (snapshotting single effective hourly_rate) or rejects teaching session    |
+  | listRates()                         | None                                        | List of rates           | public        | Lists all teacher hourly rate records ordered by valid_from DESC                    |
+  | addRate(user, body)                 | user: User, body: Object                    | Success/Failure         | public        | Inserts non-overlapping hourly rate window for teacher and class format             |
+  | addBonus(user, body)                | user: User, body: Object                    | Success/Failure         | public        | Records approved monthly teacher bonus with reason and audit entry                  |
+  | endRate(user, id, body)             | user: User, id: Integer, body: Object       | Success/Failure         | public        | Updates valid_to date on an existing rate checking overlap constraints              |
+  +-------------------------------------+---------------------------------------------+-------------------------+---------------+-------------------------------------------------------------------------------------+
+
+
+[9/41] vela-web/backend/src/models/PracticeTestModel.ts
+Layer      : Backend / Models
+Summary    : PracticeTestModel class running timed IELTS/SAT mock exams, auto-grading objective items, scaling scores, and recording focus violations.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | testTable                 | string                      | private       | SQL table name ('practice_test')                        |
+  | questionTable             | string                      | private       | SQL table name ('test_question')                        |
+  | attemptTable              | string                      | private       | SQL table name ('test_attempt')                         |
+  | accessService             | AccessService               | private       | Class & teaching authorization dependency               |
+  | learningModel             | LearningModel               | private       | Provides ownFile and httpUrl validation helpers         |
+  | practiceTestModel         | PracticeTestModel           | public        | Singleton PracticeTestModel instance                    |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-----------------------------------------+----------------------------------------------------------+-----------------------------+---------------+----------------------------------------------------------------------------------------+
+  | Method                                  | Input                                                    | Output                      | Accessibility | Description                                                                            |
+  +-----------------------------------------+----------------------------------------------------------+-----------------------------+---------------+----------------------------------------------------------------------------------------+
+  | constructor(access, learning)           | access: AccessService, learning: LearningModel           | PracticeTestModel Instance  | public        | Initializes PracticeTestModel with AccessService and LearningModel                     |
+  | testList(user, classId)                 | user: User, classId: Integer                             | List of tests               | public        | Lists available practice tests filtered by role and optional classId                   |
+  | testDetail(user, id, includeQuestions)  | user: User, id: Integer, includeQuestions: Boolean       | Test Details                | public        | Returns test metadata, questions (hiding answer_key for students), and scales          |
+  | saveTest(user, classId, body, id)       | user: User, classId: Integer, body: Object, id: Integer  | Test ID                     | public        | Creates or updates test, questions, and score conversion scale before any attempts     |
+  | attemptAccess(user, id, tx)             | user: Object, id: Integer, tx: Any                       | Attempt Details             | private       | Verifies student ownership or teachingAccess on a test_attempt                         |
+  | startTest(user, id)                     | user: User, id: Integer                                  | Progress Report             | public        | Resumes open IN_PROGRESS attempt or creates timed test_attempt                         |
+  | attempt(user, id)                       | user: User, id: Integer                                  | Attempt Details             | public        | Loads attempt state, server_time, questions, and answers (hiding scores until GRADED)  |
+  | saveAnswers(user, id, body)             | user: User, id: Integer, body: Object                    | Success/Failure             | public        | Upserts student text or audio file answers before attempt deadline                     |
+  | submitTest(user, id)                    | user: Object, id: Integer                                | Success/Failure             | public        | Auto-grades MCQ/SHORT items, marks SUBMITTED, and publishes if all items scored        |
+  | publishIfComplete(id, tx)               | id: Integer, tx: Any                                     | Void                        | private       | Applies test_scale or % conversion to assessment_score when no NULL answers remain     |
+  | gradeTest(user, id, body)               | user: User, id: Integer, body: Object                    | Success/Failure             | public        | Saves teacher points and feedback for WRITING/SPEAKING questions                       |
+  | violations(user, id, body)              | user: User, id: Integer, body: Object                    | Result Object               | public        | Logs TAB_HIDDEN/WINDOW_BLUR/FULLSCREEN_EXIT security_event and increments count        |
+  | attempts(user, testId)                  | user: User, testId: Integer                              | List of attempts            | public        | Lists student or class exam attempts ordered newest first                              |
+  +-----------------------------------------+----------------------------------------------------------+-----------------------------+---------------+----------------------------------------------------------------------------------------+
+
+
+[10/41] vela-web/backend/src/models/ScheduleSessionModel.ts
+Layer      : Backend / Models
+Summary    : ScheduleSessionModel class handling calendar events, conflict detection, session attendance, and parent progress report emails.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                              |
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------+
+  | eventTable                | string                      | private       | SQL table name ('schedule_event')                        |
+  | sessionTable              | string                      | private       | SQL table name ('teaching_session')                      |
+  | reportTable               | string                      | private       | SQL table name ('post_class_report')                     |
+  | accessService             | AccessService               | private       | Teaching/class access guard and audit dependency         |
+  | mailService               | MailService                 | private       | Queues report notification emails to consenting parents  |
+  | scheduleSessionModel      | ScheduleSessionModel        | public        | Singleton ScheduleSessionModel instance                  |
+  +---------------------------+-----------------------------+---------------+----------------------------------------------------------+
+
+  B. Methods
+  +------------------------------------+------------------------------------------------------------+--------------------------------+---------------+-------------------------------------------------------------------------------------------+
+  | Method                             | Input                                                      | Output                         | Accessibility | Description                                                                               |
+  +------------------------------------+------------------------------------------------------------+--------------------------------+---------------+-------------------------------------------------------------------------------------------+
+  | constructor(access, mail)          | access: AccessService, mail: MailService                   | ScheduleSessionModel Instance  | public        | Initializes ScheduleSessionModel with AccessService and MailService                       |
+  | events(user, filters)              | user: User, filters: Object                                | List of events                 | public        | Queries role-visible calendar events with participant JSON and session status             |
+  | saveEvent(user, body, id)          | user: User, body: Object, id: Integer                      | Event ID                       | public        | Creates/updates event, checks class & teacher conflicts, updates participants & session   |
+  | session(user, id)                  | user: User, id: Integer                                    | Session Details                | public        | Returns teaching session header plus enrolled student roster and attendance/report state  |
+  | recordSession(user, id, body)      | user: User, id: Integer, body: Object                      | Success/Failure                | public        | Records teaching duration and full student attendance roster, setting PENDING approval    |
+  | report(user, id, studentId, body)  | user: User, id: Integer, studentId: Integer, body: Object  | Session Report                 | public        | Reads or saves post-class report and queues emails for consenting parents                 |
+  +------------------------------------+------------------------------------------------------------+--------------------------------+---------------+-------------------------------------------------------------------------------------------+
+
+
+[11/41] vela-web/backend/src/models/SystemModel.ts
+Layer      : Backend / Models
+Summary    : SystemModel class providing health check, outbox email inspection/retry, audit logs, and backup run history.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | maxEmailRows              | number                      | private       | Query limit for email_outbox status rows (200)          |
+  | maxAuditRows              | number                      | private       | Query limit for audit_log entries (200)                 |
+  | maxMaintenanceRows        | number                      | private       | Query limit for maintenance_run entries (60)            |
+  | systemModel               | SystemModel                 | public        | Singleton SystemModel instance                          |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                        |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------+
+  | constructor()           | None                            | SystemModel Instance    | public        | Initializes SystemModel query row limits                           |
+  | checkHealth()           | None                            | Health Status           | public        | Executes SELECT 1 database readiness check                         |
+  | listEmailStatus()       | None                            | List of emails          | public        | Returns recent outbox emails excluding encrypted payloads          |
+  | retryEmail(id)          | id: Integer                     | Success/Failure         | public        | Resets FAILED/RETRY email row back to PENDING for immediate retry  |
+  | listAuditLogs()         | None                            | List of audit logs      | public        | Returns recent immutable audit_log entries                         |
+  | listMaintenanceRuns()   | None                            | List of runs            | public        | Returns recent DB/file backup maintenance_run records              |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------+
+
+
+[12/41] vela-web/backend/src/controllers/AuthController.ts
+Layer      : Backend / Controllers
+Summary    : AuthController handling authentication HTTP requests, HTTP-only session cookies, profile endpoints, and logout.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | authModel                 | AuthModel                   | private       | Delegated auth business model                           |
+  | middleware                | AuthMiddleware              | private       | Reads session cookie on logout                          |
+  | cookieName                | string                      | private       | HTTP-only session cookie name ('app_session')           |
+  | sessionMaxAgeMs           | number                      | private       | Cookie expiration duration (12 * 3600000 ms)            |
+  | authController            | AuthController              | public        | Singleton AuthController instance                       |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------------+--------------------------+---------------+---------------------------------------------------------------------------------------+
+  | Method                  | Input                                 | Output                   | Accessibility | Description                                                                           |
+  +-------------------------+---------------------------------------+--------------------------+---------------+---------------------------------------------------------------------------------------+
+  | constructor(model, mw)  | model: AuthModel, mw: AuthMiddleware  | AuthController Instance  | public        | Injects AuthModel and AuthMiddleware dependencies                                     |
+  | session(res, value)     | res: Response, value: Object          | Session Object           | private       | Sets HTTP-only app_session cookie if sessionToken present and strips token from body  |
+  | register(req)           | req: Request                          | Success/Failure          | public        | Delegates account registration to authModel.register                                  |
+  | verifyEmail(req)        | req: Request                          | Success/Failure          | public        | Delegates token verification to authModel.verify                                      |
+  | login(req, res)         | req: Request, res: Response           | Session Object           | public        | Authenticates credentials via authModel.login and attaches cookie                     |
+  | verifyLogin(req, res)   | req: Request, res: Response           | Session Object           | public        | Verifies MFA OTP via authModel.finishLogin and attaches cookie                        |
+  | forgotPassword(req)     | req: Request                          | Success/Failure          | public        | Initiates password reset email via authModel.forgot                                   |
+  | resetPassword(req)      | req: Request                          | Success/Failure          | public        | Applies new password via authModel.reset                                              |
+  | me(req)                 | req: Request                          | User Object              | public        | Returns current authenticated req.user payload                                        |
+  | getProfile(req)         | req: Request                          | Profile Object           | public        | Fetches user profile and parent contacts                                              |
+  | updateProfile(req)      | req: Request                          | Profile Object           | public        | Updates user profile details via authModel.profile                                    |
+  | parentContact(req)      | req: Request                          | Success/Failure          | public        | Requests or revokes parent email consent                                              |
+  | logout(req, res)        | req: Request, res: Response           | Success/Failure          | public        | Deletes DB session and clears app_session cookie                                      |
+  +-------------------------+---------------------------------------+--------------------------+---------------+---------------------------------------------------------------------------------------+
+
+
+[13/41] vela-web/backend/src/controllers/CatalogController.ts
+Layer      : Backend / Controllers
+Summary    : CatalogController handling public unauthenticated course catalog endpoints.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | courseModel               | CourseModel                 | private       | Delegated course catalog model                          |
+  | catalogController         | CatalogController           | public        | Singleton CatalogController instance                    |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+  | Method                  | Input                           | Output                      | Accessibility | Description                                                          |
+  +-------------------------+---------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+  | constructor(courses)    | courses: CourseModel            | CatalogController Instance  | public        | Injects CourseModel dependency                                       |
+  | listPublicCourses(req)  | req: Request                    | List of courses             | public        | Lists active public courses with open class groups matching keyword  |
+  | getCourseDetail(req)    | req: Request                    | Course Details              | public        | Parses integer course ID and returns courseDetail                    |
+  +-------------------------+---------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+
+
+[14/41] vela-web/backend/src/controllers/FileController.ts
+Layer      : Backend / Controllers
+Summary    : FileController handling encrypted file uploads and inline/attachment downloads.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | fileModel                 | FileAssetModel              | private       | Delegated encrypted file storage model                  |
+  | fileController            | FileController              | public        | Singleton FileController instance                       |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                   | Accessibility | Description                                                                   |
+  +-------------------------+---------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------+
+  | constructor(files)      | files: FileAssetModel           | FileController Instance  | public        | Injects FileAssetModel dependency                                             |
+  | uploadFile(req)         | req: Request                    | File ID                  | public        | Delegates req.file upload to fileModel.upload                                 |
+  | downloadFile(req, res)  | req: Request, res: Response     | Void                     | public        | Decrypts file and streams binary buffer with safe Content-Disposition header  |
+  +-------------------------+---------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------+
+
+
+[15/41] vela-web/backend/src/controllers/ManagerController.ts
+Layer      : Backend / Controllers
+Summary    : ManagerController handling manager workspace endpoints for KPIs, accounts, courses, enrollments, payments, payroll, and logs.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | dashboardModel            | DashboardModel              | private       | Manager KPI aggregation model                           |
+  | accountModel              | AccountModel                | private       | Account & permission management model                   |
+  | courseModel               | CourseModel                 | private       | Courses and class cohorts model                         |
+  | enrollmentPaymentModel    | EnrollmentPaymentModel      | private       | Enrollment & tuition reconciliation model               |
+  | payrollModel              | PayrollModel                | private       | Session approval, teacher rates, and bonuses model      |
+  | systemModel               | SystemModel                 | private       | Outbox email, audit, and backup monitoring model        |
+  | managerController         | ManagerController           | public        | Singleton ManagerController instance                    |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+-----------------------------+---------------+-------------------------------------------------------------------------------+
+  | Method                                                                 | Input                                                                                                     | Output                      | Accessibility | Description                                                                   |
+  +------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+-----------------------------+---------------+-------------------------------------------------------------------------------+
+  | constructor(dashboards, accounts, courses, payments, payroll, system)  | dashboards: Object, accounts: Object, courses: Object, payments: Object, payroll: Object, system: Object  | ManagerController Instance  | public        | Injects 6 domain models for Manager endpoints                                 |
+  | getDashboard(req)                                                      | req: Request                                                                                              | Dashboard Summary           | public        | Returns manager KPI dashboard for requested period                            |
+  | listAccounts / createAccount / updateAccount                           | req: Request                                                                                              | List / Account ID           | public        | Account listing, creation, and profile/status updates                         |
+  | getPermissions / setPermissions                                        | req: Request                                                                                              | Permissions / Success       | public        | Reads and updates per-account feature permission overrides                    |
+  | listCourses / getCourseDetail / createCourse / updateCourse            | req: Request                                                                                              | Course Data / ID            | public        | Course catalog CRUD operations                                                |
+  | createClass / updateClass                                              | req: Request                                                                                              | Class ID                    | public        | Creates or updates class cohorts under a course                               |
+  | listEnrollments / confirmOfflinePayment / approveEnrollment            | req: Request                                                                                              | Enrollments / Success       | public        | Enrollment tracking, offline cash verification, and class admission approval  |
+  | listPayments / listPaymentEvents                                       | None                                                                                                      | List of payments            | public        | Tuition payment ledger and webhook event logs                                 |
+  | getPayroll / approveSession                                            | req: Request                                                                                              | Payroll / Success           | public        | Monthly payroll listing and teaching session salary approval                  |
+  | listRates / updateRate / addRate / addBonus                            | req: Request                                                                                              | Rates / Success             | public        | Teacher hourly rate windows and bonus awards                                  |
+  | listEmailStatus / retryEmail / listAuditLogs / listMaintenanceRuns     | req: Request                                                                                              | System Logs / Success       | public        | Outbox queue monitoring/retry, audit logs, and backup runs                    |
+  +------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+-----------------------------+---------------+-------------------------------------------------------------------------------+
+
+
+[16/41] vela-web/backend/src/controllers/StudentController.ts
+Layer      : Backend / Controllers
+Summary    : StudentController serving student classes, submissions, enrollments, QR payment, progress, schedule, and online exams.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                               |
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------+
+  | courseModel               | CourseModel                 | private       | Student class lookup model                                |
+  | learningModel             | LearningModel               | private       | Materials, assignments, submissions, and progress model   |
+  | enrollmentPaymentModel    | EnrollmentPaymentModel      | private       | Class enrollment and bank QR checkout model               |
+  | scheduleModel             | ScheduleSessionModel        | private       | Student schedule event model                              |
+  | testModel                 | PracticeTestModel           | private       | Mock exam attempt, autosave, submit, and violation model  |
+  | studentController         | StudentController           | public        | Singleton StudentController instance                      |
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------+
+
+  B. Methods
+  +--------------------------------------------------------------------+----------------------------------------------------------------------------------------+-----------------------------+---------------+-----------------------------------------------------------------------+
+  | Method                                                             | Input                                                                                  | Output                      | Accessibility | Description                                                           |
+  +--------------------------------------------------------------------+----------------------------------------------------------------------------------------+-----------------------------+---------------+-----------------------------------------------------------------------+
+  | constructor(courses, learning, payments, schedules, tests)         | courses: Object, learning: Object, payments: Object, schedules: Object, tests: Object  | StudentController Instance  | public        | Injects 5 student-facing domain models                                |
+  | listClasses / getClassDetail                                       | req: Request                                                                           | Class Data                  | public        | Lists active enrolled classes and detail view                         |
+  | listMaterials / listAssignments / getAssignmentDetail              | req: Request                                                                           | Learning Data               | public        | Fetches class materials and published assignments                     |
+  | submitAssignment / listSubmissions                                 | req: Request                                                                           | Submission ID / List        | public        | Submits student assignment work and lists submission history          |
+  | enroll / listEnrollments / getEnrollmentDetail / requestPayment    | req: Request                                                                           | Enrollment / Payment        | public        | Manages class registration and payment reference/QR generation        |
+  | getProgress / getAssessmentDetail                                  | req: Request                                                                           | Progress Report             | public        | Returns skill progression series, targets, and assessment breakdowns  |
+  | listEvents(req)                                                    | req: Request                                                                           | List of events              | public        | Fetches student visible calendar events                               |
+  | listTests / getTestDetail / startTest / listAttempts / getAttempt  | req: Request                                                                           | Test / Attempt Data         | public        | Browses practice tests and starts/loads exam attempts                 |
+  | saveAnswers / submitTest / recordViolation                         | req: Request                                                                           | Success/Failure             | public        | Autosaves exam answers, finalizes attempt, and logs tab/blur events   |
+  +--------------------------------------------------------------------+----------------------------------------------------------------------------------------+-----------------------------+---------------+-----------------------------------------------------------------------+
+
+
+[17/41] vela-web/backend/src/controllers/SystemController.ts
+Layer      : Backend / Controllers
+Summary    : SystemController handling /api/health, /api/payments/webhook, and 404 fallback.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | systemModel               | SystemModel                 | private       | Database readiness model                                |
+  | enrollmentPaymentModel    | EnrollmentPaymentModel      | private       | SePay webhook processor model                           |
+  | systemController          | SystemController            | public        | Singleton SystemController instance                     |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +--------------------------------+--------------------------------------------------------+----------------------------+---------------+------------------------------------------------------------------------------+
+  | Method                         | Input                                                  | Output                     | Accessibility | Description                                                                  |
+  +--------------------------------+--------------------------------------------------------+----------------------------+---------------+------------------------------------------------------------------------------+
+  | constructor(system, payments)  | system: SystemModel, payments: EnrollmentPaymentModel  | SystemController Instance  | public        | Injects SystemModel and EnrollmentPaymentModel                               |
+  | health()                       | None                                                   | Health Status              | public        | Checks DB pool readiness via systemModel.checkHealth()                       |
+  | paymentWebhook(req, res)       | req: Request, res: Response                            | Void                       | public        | Passes Authorization header and payload to webhook processor and sends JSON  |
+  | notFound(_req, res)            | _req: Request, res: Response                           | Void                       | public        | Responds with HTTP 404 NOT_FOUND JSON envelope                               |
+  +--------------------------------+--------------------------------------------------------+----------------------------+---------------+------------------------------------------------------------------------------+
+
+
+[18/41] vela-web/backend/src/controllers/TeacherController.ts
+Layer      : Backend / Controllers
+Summary    : TeacherController serving dashboard KPIs, class teaching content, grading, calendar/attendance, parent reports, income, and tests.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+-------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                 |
+  +---------------------------+-----------------------------+---------------+-------------------------------------------------------------+
+  | dashboardModel            | DashboardModel              | private       | Teacher dashboard metrics model                             |
+  | courseModel               | CourseModel                 | private       | Assigned classes & courses model                            |
+  | learningModel             | LearningModel               | private       | Materials, assignments, grading, and student targets model  |
+  | scheduleModel             | ScheduleSessionModel        | private       | Events, attendance sessions, and parent report model        |
+  | payrollModel              | PayrollModel                | private       | Teacher monthly income calculation model                    |
+  | testModel                 | PracticeTestModel           | private       | Mock exam editor and grading model                          |
+  | teacherController         | TeacherController           | public        | Singleton TeacherController instance                        |
+  +---------------------------+-----------------------------+---------------+-------------------------------------------------------------+
+
+  B. Methods
+  +------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+  | Method                                                                 | Input                                                                                                     | Output                      | Accessibility | Description                                                          |
+  +------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+  | constructor(dashboards, courses, learning, schedules, payroll, tests)  | dashboards: Object, courses: Object, learning: Object, schedules: Object, payroll: Object, tests: Object  | TeacherController Instance  | public        | Injects 6 teaching domain models                                     |
+  | getDashboard(req)                                                      | req: Request                                                                                              | Dashboard Summary           | public        | Returns teacher monthly KPIs and action queues                       |
+  | listClasses / getClassDetail / listCourses / getCourseDetail           | req: Request                                                                                              | Course / Class Data         | public        | Lists assigned classes and visible courses                           |
+  | listMaterials / createMaterial / updateMaterial                        | req: Request                                                                                              | Materials / Success         | public        | Authors class learning materials                                     |
+  | listAssignments / createAssignment / updateAssignment                  | req: Request                                                                                              | Assignments / ID            | public        | Authors assignments with submission rules and deadlines              |
+  | listSubmissions / getSubmission / gradeSubmission                      | req: Request                                                                                              | Submissions / Success       | public        | Inspects and grades student assignment submissions                   |
+  | getStudentProgress / getStudentAssessment / setStudentTarget           | req: Request                                                                                              | Progress / Success          | public        | Monitors student progress and updates target metric goals            |
+  | listEvents / createEvent / updateEvent                                 | req: Request                                                                                              | Events / Event ID           | public        | Manages schedule events and class sessions                           |
+  | getSession / recordSession / getReport / saveReport                    | req: Request                                                                                              | Session / Success           | public        | Records attendance/duration and sends post-class parent reports      |
+  | getIncome(req)                                                         | req: Request                                                                                              | Payroll Summary             | public        | Fetches monthly teaching sessions and bonuses                        |
+  | listTests / getTestDetail / createTest / updateTest                    | req: Request                                                                                              | Tests / Test ID             | public        | Creates and edits practice tests with questions & conversion scales  |
+  | listTestAttempts / getAttempt / gradeAttempt                           | req: Request                                                                                              | Attempts / Success          | public        | Lists attempts and manually grades WRITING/SPEAKING answers          |
+  +------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+
+
+[19/41] vela-web/backend/src/services/AccessService.ts
+Layer      : Backend / Services
+Summary    : Cross-cutting authorization guard and transactional audit logger used across models.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | auditTable                | string                      | private       | Target SQL table ('audit_log')                          |
+  | accessService             | AccessService               | public        | Singleton AccessService instance                        |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +---------------------------------------------+------------------------------------------------------------------------------------+-------------------------+---------------+--------------------------------------------------------------------------+
+  | Method                                      | Input                                                                              | Output                  | Accessibility | Description                                                              |
+  +---------------------------------------------+------------------------------------------------------------------------------------+-------------------------+---------------+--------------------------------------------------------------------------+
+  | constructor()                               | None                                                                               | AccessService Instance  | public        | Sets auditTable to 'audit_log'                                           |
+  | classAccess(user, classId, tx)              | user: User, classId: Integer, tx: Any                                              | Void                    | public        | Verifies Manager, assigned Teacher, or enrolled SUCCESS Student access   |
+  | teachingAccess(user, classId, tx)           | user: User, classId: Integer, tx: Any                                              | Void                    | public        | Asserts TEACHER or MANAGER role plus classAccess                         |
+  | studentAccess(user, studentId)              | user: User, studentId: Integer                                                     | Void                    | public        | Verifies Manager, self-student, or teacher of an enrolled class          |
+  | audit(user, action, type, id, summary, tx)  | user: Object, action: String, type: String, id: Integer, summary: String, tx: Any  | Void                    | public        | Inserts immutable record into audit_log inside optional SQL transaction  |
+  +---------------------------------------------+------------------------------------------------------------------------------------+-------------------------+---------------+--------------------------------------------------------------------------+
+
+
+[20/41] vela-web/backend/src/services/MailService.ts
+Layer      : Backend / Services
+Summary    : Idempotent transactional email outbox queueing service with encrypted bodies.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | outboxTable               | string                      | private       | Target SQL table ('email_outbox')                       |
+  | mailService               | MailService                 | public        | Singleton MailService instance                          |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------+-------------------------+---------------+-------------------------------------------------------------------------------------+
+  | Method                                                        | Input                                                                                                    | Output                  | Accessibility | Description                                                                         |
+  +---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------+-------------------------+---------------+-------------------------------------------------------------------------------------+
+  | constructor()                                                 | None                                                                                                     | MailService Instance    | public        | Sets outboxTable to 'email_outbox'                                                  |
+  | queueMail(recipient, subject, body, key, kind, parentId, tx)  | recipient: String, subject: String, body: String, key: String, kind: String, parentId: Integer, tx: Any  | Void                    | public        | Encrypts mail body via SecurityUtil.seal and inserts deduplicated email_outbox row  |
+  +---------------------------------------------------------------+----------------------------------------------------------------------------------------------------------+-------------------------+---------------+-------------------------------------------------------------------------------------+
+
+
+[21/41] vela-web/backend/src/middlewares/authMiddleware.ts
+Layer      : Backend / Middlewares
+Summary    : Express security, tracing, authentication, RBAC, permission, CSRF, and error-formatting middleware class.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | authModel                 | AuthModel                   | private       | Resolves session cookies to active user records         |
+  | accountModel              | AccountModel                | private       | Validates granular account write permission overrides   |
+  | sessionCookieName         | string                      | public        | Cookie name ('app_session')                             |
+  | authMiddleware            | AuthMiddleware              | public        | Singleton AuthMiddleware instance                       |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-------------------------------------------+------------------------------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------------+
+  | Method                                    | Input                                                | Output                   | Accessibility | Description                                                                         |
+  +-------------------------------------------+------------------------------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------------+
+  | constructor(auth, account)                | auth: AuthModel, account: AccountModel               | AuthMiddleware Instance  | public        | Injects AuthModel and AccountModel dependencies                                     |
+  | requestId(req, res, next)                 | req: Request, res: Response, next: Next              | Void                     | public        | Generates UUID requestId and sets X-Request-ID response header                      |
+  | cookie(req, name)                         | req: Request, name: String                           | String                   | public        | Parses decoded value of a named cookie from Cookie header                           |
+  | authenticate(req, res, next)              | req: Request, res: Response, next: Next              | Void                     | public        | Loads req.user from app_session cookie or responds 401 LOGIN_REQUIRED               |
+  | role(roles)                               | roles: List of String                                | Middleware Handler       | public        | Returns Express middleware enforcing req.user.role membership (403 FORBIDDEN)       |
+  | csrf(req, res, next)                      | req: Request, res: Response, next: Next              | Void                     | public        | Checks Origin header and X-CSRF-Token equality on state-changing HTTP verbs         |
+  | authOrigin(req, res, next)                | req: Request, res: Response, next: Next              | Void                     | public        | Validates Origin header matches configured APP_URL on auth routes                   |
+  | teacherPermission(req, _res, next)        | req: Request, _res: Response, next: Next             | Void                     | public        | Maps non-GET teacher routes to permission code and checks accountModel override     |
+  | managerCoursePermission(req, _res, next)  | req: Request, _res: Response, next: Next             | Void                     | public        | Enforces COURSE_WRITE override on non-GET /courses manager routes                   |
+  | errors(error, req, res, next)             | error: Any, req: Request, res: Response, next: Next  | Void                     | public        | Translates BusinessError, SQL conflicts, JSON parse & size errors to standard JSON  |
+  | handle(work)                              | work: Function                                       | Middleware Handler       | public        | Wraps async route handler and serializes { ok: true, data }                         |
+  +-------------------------------------------+------------------------------------------------------+--------------------------+---------------+-------------------------------------------------------------------------------------+
+
+
+[22/41] vela-web/backend/src/config/appConfig.ts
+Layer      : Backend / Config
+Summary    : Centralized application and SQL Server configuration loader class (AppConfig).
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                |
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------+
+  | port                      | number                      | public        | HTTP server port parsed from PORT env var (default 4000)   |
+  | appUrl                    | string                      | public        | Public frontend base URL (default http://localhost:3000)   |
+  | production                | boolean                     | public        | True when NODE_ENV === "production"                        |
+  | mfa                       | boolean                     | public        | Enables MFA OTP challenge unless MFA_REQUIRED === "false"  |
+  | dataPath                  | string                      | public        | Resolved directory path for encrypted file assets          |
+  | key                       | string                      | public        | 64-hex-char encryption key from DATA_KEY_HEX               |
+  | db                        | DbConnectionConfig          | public        | SQL Server connection & pool configuration object          |
+  | config                    | AppConfig                   | public        | Singleton AppConfig instance bound to process.env          |
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                    |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------+
+  | constructor(env)        | env: Object                     | AppConfig Instance      | public        | Parses environment variables and builds SQL Server / Windows Auth ODBC config  |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------+
+
+
+[23/41] vela-web/backend/src/database/db_connection.ts
+Layer      : Backend / Database
+Summary    : SQL Server connection pool and SERIALIZABLE transaction manager supporting mssql and Windows Auth.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                               |
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------+
+  | sql                       | any                         | public        | Loaded SQL Server driver (mssql or mssql/msnodesqlv8.js)  |
+  | pending                   | Promise<any> | undefined    | private       | Cached pending/active ConnectionPool promise              |
+  | dbConfig                  | DbConnectionConfig          | private       | Database connection config from AppConfig                 |
+  | db                        | DatabaseConnection          | public        | Singleton DatabaseConnection instance                     |
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------+
+
+  B. Methods
+  +-------------------------------------+--------------------------------------+------------------------------+---------------+-------------------------------------------------------------------------------------+
+  | Method                              | Input                                | Output                       | Accessibility | Description                                                                         |
+  +-------------------------------------+--------------------------------------+------------------------------+---------------+-------------------------------------------------------------------------------------+
+  | constructor(dbConfig)               | dbConfig: Object                     | DatabaseConnection Instance  | public        | Initializes DatabaseConnection with sql driver and connection settings              |
+  | pool()                              | None                                 | Database Pool                | public        | Lazily connects and caches singleton SQL ConnectionPool                             |
+  | query(text, params, tx)             | text: String, params: List, tx: Any  | Query Result                 | public        | Executes parameterized query/batch, binding Decimal(18,4) for large floats          |
+  | transaction(work)                   | work: Function                       | Transaction Result           | public        | Runs callback inside SERIALIZABLE SQL transaction with automatic rollback on error  |
+  | close()                             | None                                 | Void                         | public        | Closes active SQL ConnectionPool and clears cached promise                          |
+  | pool / query / transaction / close  | Parameters                           | Pool / Result / Void         | public        | Top-level named helpers delegating to db singleton                                  |
+  +-------------------------------------+--------------------------------------+------------------------------+---------------+-------------------------------------------------------------------------------------+
+
+
+[24/41] vela-web/backend/src/utils/errors.ts
+Layer      : Backend / Utils
+Summary    : Business exception class (BusinessError) and static input sanitizer/validator (Validator).
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | BusinessError.status      | number                      | public        | HTTP status code carried by thrown business error       |
+  | BusinessError.code        | string                      | public        | Domain error code identifier (e.g., INVALID_ID)         |
+  | BusinessError.fields      | Record<string, string>      | public        | Optional field-level validation messages map            |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +-----------------------------------------------------------+----------------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------+
+  | Method                                                    | Input                                                          | Output                  | Accessibility | Description                                                                 |
+  +-----------------------------------------------------------+----------------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------+
+  | BusinessError.constructor(status, code, message, fields)  | status: Number, code: String, message: String, fields: Object  | BusinessError           | public        | Constructs Error subclass with status, code, and fields                     |
+  | Validator.invalid(code, message, status)                  | code: String, message: String, status: Number                  | Throws Error            | public        | Throws BusinessError immediately                                            |
+  | Validator.text(value, max)                                | value: Any, max: Integer                                       | String                  | public        | Trims string input and truncates to max length                              |
+  | Validator.number(value, fallback)                         | value: Any, fallback: Number                                   | Integer                 | public        | Converts finite numeric values or returns fallback                          |
+  | Validator.integer(value)                                  | value: Any                                                     | Integer                 | public        | Parses positive safe integer >= 1 or throws INVALID_ID                      |
+  | Validator.date(value)                                     | value: Any                                                     | Date                    | public        | Parses valid Date instance or throws INVALID_DATE                           |
+  | Validator.email(value)                                    | value: Any                                                     | String                  | public        | Normalizes lowercase email matching RFC-like regex or throws INVALID_EMAIL  |
+  | invalid / text / number / integer / date / email          | Parameters                                                     | Validated Value         | public        | Named re-exports delegating to Validator static methods                     |
+  +-----------------------------------------------------------+----------------------------------------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------+
+
+
+[25/41] vela-web/backend/src/utils/rules.ts
+Layer      : Backend / Utils
+Summary    : Pure domain rules engine (BusinessRules) covering schedule conflicts, enrollment state, payroll month bounds, score scales, and SePay matching.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                      |
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------------+
+  | BusinessRules             | class (stateless)           | public        | Static domain rule container class (no mutable instance fields)  |
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------------+
+
+  B. Methods
+  +------------------------------------------------------------------------+--------------------------------------------------------------------+---------------------------+---------------+-------------------------------------------------------------------------------------+
+  | Method                                                                 | Input                                                              | Output                    | Accessibility | Description                                                                         |
+  +------------------------------------------------------------------------+--------------------------------------------------------------------+---------------------------+---------------+-------------------------------------------------------------------------------------+
+  | BusinessRules.overlaps(aStart, aEnd, bStart, bEnd)                     | aStart: Object, aEnd: Object, bStart: Object, bEnd: Date/String    | Boolean                   | public        | Detects strict time interval overlap (adjacent intervals return false)              |
+  | BusinessRules.enrollmentState(paymentStatus, approved)                 | paymentStatus: String, approved: Boolean                           | String                    | public        | Derives SUCCESS / PENDING_APPROVAL / PENDING_PAYMENT status                         |
+  | BusinessRules.periodBounds(period)                                     | period: String                                                     | Date Range                | public        | Computes UTC start/end Date bounds for a YYYY-MM month in Asia/Ho_Chi_Minh (UTC+7)  |
+  | BusinessRules.scoreValid(metric, score, max)                           | metric: String, score: Number, max: Integer                        | Boolean                   | public        | Enforces IELTS 0.5-band, SAT 10-point, and 100%-scale grading constraints           |
+  | BusinessRules.paymentMatch(event, reference, amount, account)          | event: Object, reference: String, amount: Number, account: String  | Boolean                   | public        | Matches incoming bank webhook direction, account number, exact amount, and token    |
+  | overlaps / enrollmentState / periodBounds / scoreValid / paymentMatch  | Parameters                                                         | Boolean / Range / String  | public        | Named re-exports imported by models and unit tests                                  |
+  +------------------------------------------------------------------------+--------------------------------------------------------------------+---------------------------+---------------+-------------------------------------------------------------------------------------+
+
+
+[26/41] vela-web/backend/src/utils/security.ts
+Layer      : Backend / Utils
+Summary    : Cryptographic utility class (SecurityUtil) handling tokens, SHA-256 hashes, scrypt password hashing, and AES-256-GCM encryption.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | tokenBytes                | number                      | private       | Random token size in bytes (32)                         |
+  | saltBytes                 | number                      | private       | Password scrypt salt length in bytes (16)               |
+  | keyLength                 | number                      | private       | Derived scrypt key length in bytes (64)                 |
+  | ivBytes                   | number                      | private       | AES-256-GCM IV size in bytes (12)                       |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +---------------------------------------------+-----------------------------------+-------------------------+---------------+----------------------------------------------------------------------------+
+  | Method                                      | Input                             | Output                  | Accessibility | Description                                                                |
+  +---------------------------------------------+-----------------------------------+-------------------------+---------------+----------------------------------------------------------------------------+
+  | encryptionKey()                             | None                              | Buffer                  | private       | Validates 64-hex-char DATA_KEY_HEX and returns 32-byte key Buffer          |
+  | token()                                     | None                              | String                  | public        | Generates cryptographically random 64-char hex token                       |
+  | hash(value)                                 | value: Any                        | String                  | public        | Computes SHA-256 hex digest                                                |
+  | passwordHash(password)                      | password: String                  | String                  | public        | Generates salt:hash string using scryptSync with 16-byte random salt       |
+  | passwordMatches(password, stored)           | password: String, stored: String  | Boolean                 | public        | Verifies candidate password via scryptSync and timingSafeEqual             |
+  | safeEqual(a, b)                             | a: Any, b: Any                    | Boolean                 | public        | Constant-time Buffer comparison preventing timing attacks                  |
+  | encrypt / decrypt                           | buffer: Buffer                    | Buffer                  | public        | Encrypts or decrypts + verifies auth tag with AES-256-GCM                  |
+  | seal / unseal                               | value: Any / string: Object       | String / Data Object    | public        | Serializes JSON payloads into base64 AES-256-GCM envelopes (and back)      |
+  | token / hash / passwordHash / ... / unseal  | Parameters                        | Security Value          | public        | Named cryptographic helpers exported for services, models, and unit tests  |
+  +---------------------------------------------+-----------------------------------+-------------------------+---------------+----------------------------------------------------------------------------+
+
+
+[27/41] vela-web/backend/src/jobs/worker.ts
+Layer      : Backend / Jobs
+Summary    : BackgroundWorker daemon class polling outbox emails, schedule reminders, expired mock tests, and DB/file backups.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+  | stopping                  | boolean                     | private       | Graceful shutdown flag set on SIGINT / SIGTERM          |
+  | pollIntervalMs            | number                      | private       | Sleep interval between worker cycles (5000 ms)          |
+  | maxEmailBatch             | number                      | private       | Maximum email jobs dequeued per cycle (20)              |
+  | mailService               | MailService                 | private       | Queues reminder notifications into email_outbox         |
+  | testModel                 | PracticeTestModel           | private       | Auto-submits timed practice tests past deadline_at      |
+  | worker                    | BackgroundWorker            | public        | Singleton running BackgroundWorker instance             |
+  +---------------------------+-----------------------------+---------------+---------------------------------------------------------+
+
+  B. Methods
+  +---------------------------+----------------------------------------------+----------------------------+---------------+--------------------------------------------------------------------------------------------+
+  | Method                    | Input                                        | Output                     | Accessibility | Description                                                                                |
+  +---------------------------+----------------------------------------------+----------------------------+---------------+--------------------------------------------------------------------------------------------+
+  | constructor(mail, tests)  | mail: MailService, tests: PracticeTestModel  | BackgroundWorker Instance  | public        | Initializes polling interval, batch size, MailService, and PracticeTestModel               |
+  | stop()                    | None                                         | Success/Failure            | public        | Sets stopping = true to exit polling loop cleanly after current cycle                      |
+  | emailJob()                | None                                         | Boolean                    | public        | Claims next email_outbox row with lease lock, decrypts payload, sends via Nodemailer SMTP  |
+  | reminders()               | None                                         | Void                       | public        | Queues schedule_event reminder emails for owners, participants, students, and teachers     |
+  | expireTests()             | None                                         | Void                       | public        | Finds IN_PROGRESS attempts past deadline_at and auto-submits via testModel.submitTest      |
+  | backup()                  | None                                         | Void                       | public        | Executes daily SQL Server BACKUP DATABASE command into BACKUP_DIRECTORY                    |
+  | backupFiles()             | None                                         | Void                       | public        | Copies encrypted file storage directory daily into FILE_BACKUP_DIRECTORY                   |
+  | run()                     | None                                         | Success/Failure            | public        | Runs continuous worker loop until stopped and closes DB connection on exit                 |
+  +---------------------------+----------------------------------------------+----------------------------+---------------+--------------------------------------------------------------------------------------------+
+
+
+[28/41] vela-web/frontend/src/views/AuthView.jsx
+Layer      : Frontend / Views
+Summary    : Split-screen authentication view supporting login, MFA challenge, registration (>=6 char validation), password reset, and email verification.
+
+  A. Attributes
+  +---------------------------+----------------------------------+---------------+-----------------------------------------------------------------------+
+  | Attribute                 | Datatype                         | Accessibility | Description                                                           |
+  +---------------------------+----------------------------------+---------------+-----------------------------------------------------------------------+
+  | mode                      | string ('login'|'register'|...)  | public        | Selects the active authentication workflow                            |
+  | challenge                 | string (React state)             | private       | Stores intermediate MFA challenge token during OTP verification       |
+  | message                   | string (React state)             | private       | Displays API confirmation/status banner message                       |
+  | token                     | string (React state)             | private       | URL query token prefilled into verify-email and reset-password forms  |
+  +---------------------------+----------------------------------+---------------+-----------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                           |
+  +-------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------+
+  | Auth(mode)              | mode: String                    | UI View                 | public        | Renders narrow center brand bar, language switcher, and dynamic Form  |
+  | login(result)           | result: Object                  | Session Object          | private       | Handles MFA branch or sets CSRF session and redirects to role home    |
+  +-------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------+
+
+
+[29/41] vela-web/frontend/src/views/CalendarView.jsx
+Layer      : Frontend / Views
+Summary    : Interactive Month/Week/Day calendar grid view and staff event editor with conflict-safe scheduling.
+
+  A. Attributes
+  +--------------------------------------------+-----------------------------------+---------------+------------------------------------------------------------------------------+
+  | Attribute                                  | Datatype                          | Accessibility | Description                                                                  |
+  +--------------------------------------------+-----------------------------------+---------------+------------------------------------------------------------------------------+
+  | staff / base / user                        | boolean / string / SessionUser    | public        | Controls staff edit actions, session URL prefix, and manager teacher picker  |
+  | current / view                             | Date / string (React state)       | private       | Currently focused calendar date and view granularity (month/week/day)        |
+  | editing / showForm / formKey               | object | null / boolean / number  | private       | Tracks edited event object, form drawer toggle, and form reset key           |
+  | selectedClass                              | string (React state)              | private       | Class ID selected in form to dynamically load student participants           |
+  | participants / state / classes / accounts  | useData hooks                     | private       | Fetched schedule events, class options, roster students, and teachers        |
+  +--------------------------------------------+-----------------------------------+---------------+------------------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                    |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------+
+  | Calendar(props)         | props: Object                   | UI View                 | public        | Renders calendar toolbar, Sunday–Saturday grid, event table, and event editor  |
+  | move(n)                 | n: Number                       | Void                    | private       | Advances or rewinds current date by 1 month, 7 days, or 1 day                  |
+  | onEvent(e)              | e: Object                       | Void                    | private       | Opens event editor drawer pre-populated with clicked calendar item             |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------+
+
+
+[30/41] vela-web/frontend/src/views/CourseManagementView.jsx
+Layer      : Frontend / Views
+Summary    : Course and class cohort management view for Teachers (read-only) and Managers (create/edit courses and classes).
+
+  A. Attributes
+  +---------------------------+------------------------------+---------------+----------------------------------------------------------------+
+  | Attribute                 | Datatype                     | Accessibility | Description                                                    |
+  +---------------------------+------------------------------+---------------+----------------------------------------------------------------+
+  | user                      | SessionUser                  | public        | Authenticated user checked for MANAGER edit permissions        |
+  | courseForm / classForm    | object | null (React state)  | private       | Active course or class group form payload when drawer is open  |
+  | state / accounts          | useData hooks                | private       | Fetched course/class rows and active teacher account options   |
+  +---------------------------+------------------------------+---------------+----------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                              |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------+
+  | CourseManagement(user)  | user: User                      | UI View                 | public        | Renders course table, open classes table, and manager create/edit forms  |
+  | done()                  | None                            | Void                    | private       | Closes both forms and triggers state.reload() after save                 |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------+
+
+
+[31/41] vela-web/frontend/src/views/LayoutShellView.jsx
+Layer      : Frontend / Views
+Summary    : Application workspace shell providing role sidebar navigation, topbar language toggle, notice banner, and footer.
+
+  A. Attributes
+  +---------------------------+---------------------------------+---------------+--------------------------------------------------------------------------+
+  | Attribute                 | Datatype                        | Accessibility | Description                                                              |
+  +---------------------------+---------------------------------+---------------+--------------------------------------------------------------------------+
+  | children / publicPage     | ReactNode | Function / boolean  | public        | Page body content (or render-prop receiving user) and public-route flag  |
+  | user / loaded             | SessionUser | null / boolean    | private       | Authenticated session user and /auth/me check completion flag            |
+  | message / error           | string (React state)            | private       | Global toast notice banner text and connection error state               |
+  +---------------------------+---------------------------------+---------------+--------------------------------------------------------------------------+
+
+  B. Methods
+  +------------------------------+--------------------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------------+
+  | Method                       | Input                                      | Output                  | Accessibility | Description                                                                              |
+  +------------------------------+--------------------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------------+
+  | Shell(children, publicPage)  | children: UI Content, publicPage: Boolean  | UI View                 | public        | Fetches /auth/me, guards private routes, renders sidebar, topbar, and <main key={lang}>  |
+  | getMenuItems(role)           | role: String                               | List of menu items      | private       | Builds translated [label, href] navigation tuples per user role                          |
+  +------------------------------+--------------------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------------+
+
+
+[32/41] vela-web/frontend/src/views/LearningView.jsx
+Layer      : Frontend / Views
+Summary    : Core learning views: public catalog, profile & parent consent, class materials/assignments, student submission, and teacher grading.
+
+  A. Attributes
+  +----------------------------------------------------------------------+-------------------------------------+---------------+------------------------------------------------------------------------------+
+  | Attribute                                                            | Datatype                            | Accessibility | Description                                                                  |
+  +----------------------------------------------------------------------+-------------------------------------+---------------+------------------------------------------------------------------------------+
+  | user / id / staff / base                                             | object / string / boolean / string  | public        | Shared context props across the 8 exported learning views                    |
+  | search / program                                                     | string (React state)                | private       | Catalog keyword filter and IELTS/SAT program selector                        |
+  | editMaterial / showAddMaterial / editAssignment / showAddAssignment  | object | null / boolean             | private       | Inline material and assignment author drawer states in ClassDetail           |
+  | file / content / url                                                 | number | null / string / string     | private       | Student submission upload ID, essay text, and link inputs in SubmissionPage  |
+  +----------------------------------------------------------------------+-------------------------------------+---------------+------------------------------------------------------------------------------+
+
+  B. Methods
+  +--------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Method                   | Input                           | Output                  | Accessibility | Description                                                                       |
+  +--------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Catalog(user)            | user: User                      | UI View                 | public        | Public searchable IELTS/SAT course & class cards with student enroll action       |
+  | Profile()                | None                            | UI View                 | public        | Profile update form plus Student parent-contact email consent manager             |
+  | ClassList(staff, base)   | staff: Boolean, base: String    | UI View                 | public        | Card grid of Student enrolled classes or Teacher assigned classes                 |
+  | ClassDetail(props)       | props: Object                   | UI View                 | public        | Full class hub: KPI stats, materials CRUD, assignments CRUD, student roster       |
+  | AssignmentEditor(props)  | props: Object                   | UI View                 | private       | Staff assignment form configuring format rules, attached materials, and due date  |
+  | SubmissionPage(id)       | id: Integer                     | UI View                 | public        | Student assignment submission UI enforcing TEXT/LINK/FILE/AUDIO formats           |
+  | GradingList(id, base)    | id: Integer, base: String       | UI View                 | public        | Table of student submissions awaiting/completed grading                           |
+  | GradingPage(id)          | id: Integer                     | UI View                 | public        | Teacher grading form submitting score and written feedback                        |
+  | Results()                | None                            | UI View                 | public        | Student personal assignment submission and score history table                    |
+  +--------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+
+
+[33/41] vela-web/frontend/src/views/ManagementView.jsx
+Layer      : Frontend / Views
+Summary    : Manager administration views: KPI dashboard, accounts & permissions, enrollment approvals, payments, rates/bonuses, and system tables.
+
+  A. Attributes
+  +-------------------------------------------+-----------------------------------+---------------+---------------------------------------------------------------------------+
+  | Attribute                                 | Datatype                          | Accessibility | Description                                                               |
+  +-------------------------------------------+-----------------------------------+---------------+---------------------------------------------------------------------------+
+  | user / kind / account                     | SessionUser / string / object     | public        | Configures ManagerDashboard, SystemTable mode, and Permissions target     |
+  | period / edit / show / permissionAccount  | string / object | null / boolean  | private       | Selected YYYY-MM period and account/permission editor toggles             |
+  | selected / ending                         | object | null (React state)       | private       | Selected enrollment/payment inspection item or teacher rate to terminate  |
+  | overrides                                 | Record<string, boolean>           | private       | Modified permission override checkboxes inside Permissions sub-view       |
+  +-------------------------------------------+-----------------------------------+---------------+---------------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                                  |
+  +-------------------------+---------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------------------+
+  | ManagerDashboard(user)  | user: User                      | UI View                 | public        | Executive stats cards plus pending enrollment, session approval, and 14-day schedule tables  |
+  | AccountManagement()     | None                            | UI View                 | public        | Staff/student account table, create/edit form, and permission editor trigger                 |
+  | Permissions(account)    | account: Account                | UI View                 | private       | Checkbox override panel saving 8 permission codes for selected account                       |
+  | EnrollmentManagement()  | None                            | UI View                 | public        | Manager enrollment list with offline tuition verification and class admission buttons        |
+  | Payments()              | None                            | UI View                 | public        | Tuition transactions table, detail card, and SePay NEEDS_REVIEW webhook log                  |
+  | Rates()                 | None                            | UI View                 | public        | Teacher hourly rate creation, rate validity table, end-rate form, and bonus form             |
+  | SystemTable(kind)       | kind: String                    | UI View                 | public        | Unified viewer for outbox emails (with retry), audit_log, and maintenance_run                |
+  +-------------------------+---------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------------------+
+
+
+[34/41] vela-web/frontend/src/views/ProgressView.jsx
+Layer      : Frontend / Views
+Summary    : Interactive SVG line-chart score progress analytics, assessment detail modal, and teacher goal setter.
+
+  A. Attributes
+  +-------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+  | Attribute                     | Datatype                    | Accessibility | Description                                                          |
+  +-------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+  | studentId                     | string | number | null      | public        | Target student ID when inspected by staff; null for current student  |
+  | selected / from / to / score  | string / number | null      | private       | Selected metric filter, date window bounds, and inspected score_id   |
+  | metrics                       | readonly string[]           | private       | Predefined list of 9 IELTS/SAT/PERCENT metric codes                  |
+  +-------------------------------+-----------------------------+---------------+----------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                              |
+  +-------------------------+---------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------------+
+  | Progress(studentId)     | studentId: Integer              | UI View                 | public        | Renders date filters, SVG progress chart with target line, score table, and target form  |
+  | x / y                   | i: Number / v: Number/String    | String / Number         | private       | Coordinate projection functions mapping scores onto 800x260 SVG canvas                   |
+  +-------------------------+---------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------------+
+
+
+[35/41] vela-web/frontend/src/views/RoleRouterView.jsx
+Layer      : Frontend / Views
+Summary    : Dynamic Next.js catch-all view dispatcher routing Student, Teacher, and Manager URLs inside LayoutShellView.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                                  |
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------------------------+
+  | path                      | string[] (from useParams)   | private       | Catch-all URL path segments selecting the active section and ID              |
+  | user / base               | SessionUser / string        | public        | Logged-in user and base path (/teacher or /manager) passed to TeacherScreen  |
+  +---------------------------+-----------------------------+---------------+------------------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                      |
+  +-------------------------+---------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------+
+  | StudentHome(user)       | user: User                      | UI View                 | private       | Student landing cards showing active class count and quick links plus ClassList  |
+  | TeacherScreen(props)    | props: Object                   | UI View                 | private       | Shared sub-router rendering teaching modules for both Teacher and Manager paths  |
+  | StudentApp()            | None                            | UI View                 | public        | Role-checked wrapper mounting StudentHome and student views inside Shell         |
+  | TeacherApp()            | None                            | UI View                 | public        | Role-checked wrapper mounting TeacherScreen inside Shell                         |
+  | ManagerApp()            | None                            | UI View                 | public        | Role-checked wrapper handling manager routes and falling back to TeacherScreen   |
+  +-------------------------+---------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------+
+
+
+[36/41] vela-web/frontend/src/views/SharedUiView.jsx
+Layer      : Frontend / Views
+Summary    : Shared UI component kit: useData hook, Tables, Badges, Form builder, Uploader, and WebM Speech Recorder.
+
+  A. Attributes
+  +-------------------------------------+--------------------------------+---------------+---------------------------------------------------------------------------+
+  | Attribute                           | Datatype                       | Accessibility | Description                                                               |
+  +-------------------------------------+--------------------------------+---------------+---------------------------------------------------------------------------+
+  | data / error / tick                 | any / string / number (state)  | private       | API response cache, error string, and reload counter trigger              |
+  | values / busy / status / recording  | object / boolean / string      | private       | Controlled form inputs, upload/action spinner flags, and recorder status  |
+  | recorder / stream                   | React.MutableRefObject         | private       | Active MediaRecorder and microphone MediaStream references for cleanup    |
+  +-------------------------------------+--------------------------------+---------------+---------------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+----------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------+
+  | Method                  | Input                            | Output                  | Accessibility | Description                                                                        |
+  +-------------------------+----------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------+
+  | useData(url)            | url: String                      | Data State              | public        | React data-fetching hook calling api(url) on mount and reload()                    |
+  | Loading(error, reload)  | error: String, reload: Function  | UI View                 | public        | Standard loading placeholder or retry error card                                   |
+  | Table(props)            | props: Object                    | UI View                 | public        | Translated scrollable HTML table with custom column renderers                      |
+  | Badge(value)            | value: String                    | UI View                 | public        | Color-coded status pill badge localized via t()                                    |
+  | PageTitle(props)        | props: Object                    | UI View                 | public        | Action toolbar wrapper rendering optional right-aligned action buttons             |
+  | Action(props)           | props: Object                    | UI View                 | public        | Async mutation button checking pending uploads and emitting notices                |
+  | Form(props)             | props: Object                    | UI View                 | public        | Declarative form builder supporting inputs, selects, files, errors, and back link  |
+  | Upload(onUpload)        | onUpload: Function               | UI View                 | public        | Multipart file uploader calling POST /api/files and returning file_id              |
+  | Recorder(onUpload)      | onUpload: Function               | UI View                 | public        | Browser microphone WebM audio recorder uploading Speaking submissions              |
+  | FileLink(id)            | id: Integer                      | UI View                 | public        | Secure download link pointing to /api/files/:id                                    |
+  | Tabs(items)             | items: List                      | UI View                 | public        | Horizontal tab navigation links component                                          |
+  +-------------------------+----------------------------------+-------------------------+---------------+------------------------------------------------------------------------------------+
+
+
+[37/41] vela-web/frontend/src/views/StudentPaymentsView.jsx
+Layer      : Frontend / Views
+Summary    : Student enrollment overview and bank-transfer QR checkout views.
+
+  A. Attributes
+  +---------------------------+------------------------------+---------------+-------------------------------------------------------------------+
+  | Attribute                 | Datatype                     | Accessibility | Description                                                       |
+  +---------------------------+------------------------------+---------------+-------------------------------------------------------------------+
+  | id                        | string | number              | public        | Enrollment ID rendered on the Payment checkout screen             |
+  | state                     | useData result               | private       | Fetched enrollment details and tuition_payment history            |
+  | payment                   | object | null (React state)  | private       | Generated payment instructions, PAY* reference, and QR image URL  |
+  +---------------------------+------------------------------+---------------+-------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                       |
+  +-------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Enrollments()           | None                            | UI View                 | public        | Lists student class enrollments with tuition fees, payment badges, and pay links  |
+  | Payment(id)             | id: Integer                     | UI View                 | public        | Displays fee, QR code request button, bank transfer reference, and payment rows   |
+  +-------------------------+---------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+
+
+[38/41] vela-web/frontend/src/views/TeachingView.jsx
+Layer      : Frontend / Views
+Summary    : Teacher operational views for monthly dashboard KPIs, attendance recording, post-class parent reports, and income/payroll.
+
+  A. Attributes
+  +-----------------------------------------------------+----------------------------------+---------------+--------------------------------------------------------------------------------------+
+  | Attribute                                           | Datatype                         | Accessibility | Description                                                                          |
+  +-----------------------------------------------------+----------------------------------+---------------+--------------------------------------------------------------------------------------+
+  | user / base / id / sessionId / studentId / manager  | mixed props                      | public        | Configure role context, route prefix, session/student IDs, and manager payroll view  |
+  | period / values / duration                          | string / Record<number, string>  | private       | Selected YYYY-MM period, attendance dropdown state, and duration minutes             |
+  +-----------------------------------------------------+----------------------------------+---------------+--------------------------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------------+-----------------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------------------+
+  | Method                        | Input                                   | Output                  | Accessibility | Description                                                                                  |
+  +-------------------------------+-----------------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------------------+
+  | Dashboard(user, base)         | user: User, base: String                | UI View                 | public        | Teacher monthly KPIs (170px month picker), upcoming schedule, ungraded & missing reports     |
+  | Session(id, base)             | id: Integer, base: String               | UI View                 | public        | Teaching session duration & student attendance form with links to parent reports             |
+  | Report(sessionId, studentId)  | sessionId: Integer, studentId: Integer  | UI View                 | public        | Post-class participation/remarks/recommendations form notifying consenting parents           |
+  | Income(manager)               | manager: Boolean                        | UI View                 | public        | Teacher income or Manager payroll screen with approved totals, session actions, and bonuses  |
+  +-------------------------------+-----------------------------------------+-------------------------+---------------+----------------------------------------------------------------------------------------------+
+
+
+[39/41] vela-web/frontend/src/views/TestsView.jsx
+Layer      : Frontend / Views
+Summary    : Practice test list, question & conversion-scale editor, timed auto-saving exam player, and teacher grading view.
+
+  A. Attributes
+  +----------------------------------+-------------------------------+---------------+-----------------------------------------------------------------------------------------+
+  | Attribute                        | Datatype                      | Accessibility | Description                                                                             |
+  +----------------------------------+-------------------------------+---------------+-----------------------------------------------------------------------------------------+
+  | staff / base / id / testId       | boolean / string              | public        | Toggle staff authoring/grading mode, route base, and selected test/attempt ID           |
+  | values / questions / scales      | object / array (React state)  | private       | TestEditor metadata, editable questions list, and raw-to-scaled conversion rows         |
+  | answers / now / error / manual   | object / number / string      | private       | Student answers map, ticking clock timestamp, error notice, and teacher grading scores  |
+  | answersRef / busy / timerOffset  | React.MutableRefObject        | private       | Latest answers snapshot for 15s autosave, submit mutex, and server time drift           |
+  +----------------------------------+-------------------------------+---------------+-----------------------------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------------+---------------------------------+-----------------------------+---------------+-----------------------------------------------------------------------------------------+
+  | Method                        | Input                           | Output                      | Accessibility | Description                                                                             |
+  +-------------------------------+---------------------------------+-----------------------------+---------------+-----------------------------------------------------------------------------------------+
+  | Tests(staff, base)            | staff: Boolean, base: String    | UI View                     | public        | Card list of class tests with staff edit link or student Start/Resume button            |
+  | blankQuestion / parseOptions  | None / value: Any               | Question / List of options  | private       | Default question template factory and safe JSON options parser                          |
+  | TestEditor(id, base)          | id: Integer, base: String       | UI View                     | public        | Authoring form for IELTS/SAT questions (MCQ/SHORT/WRITING/SPEAKING), media, and scales  |
+  | AttemptList(props)            | props: Object                   | UI View                     | public        | Table of exam attempts showing start time, status badge, and violation_count            |
+  | Attempt(id, staff)            | id: Integer, staff: Boolean     | UI View                     | public        | Timed exam runner with 15s autosave, blur/visibility monitor, and manual grading form   |
+  | save / finish                 | None                            | Success/Failure             | private       | Submits PUT answers snapshot and POST final exam submission inside Attempt              |
+  +-------------------------------+---------------------------------+-----------------------------+---------------+-----------------------------------------------------------------------------------------+
+
+
+[40/41] vela-web/frontend/src/lib/api.js
+Layer      : Frontend / Lib
+Summary    : Browser REST client with automatic CSRF header injection, error normalization, notice events, and locale formatters.
+
+  A. Attributes
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------------------+
+  | Attribute                 | Datatype                    | Accessibility | Description                                                           |
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------------------+
+  | csrf                      | string                      | private       | In-memory CSRF token updated whenever login/me establishes a session  |
+  +---------------------------+-----------------------------+---------------+-----------------------------------------------------------------------+
+
+  B. Methods
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------------------+
+  | Method                  | Input                           | Output                  | Accessibility | Description                                                                                |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------------------+
+  | setSession(user)        | user: Object                    | Success/Failure         | public        | Updates or clears in-memory csrf token                                                     |
+  | api(path, options)      | path: String, options: Object   | JSON Data               | public        | Fetches /api + path with credentials, JSON/FormData headers, X-CSRF-Token, error handling  |
+  | notice(message)         | message: String                 | Void                    | public        | Dispatches global window CustomEvent('app-notice') caught by Shell                         |
+  | money(value)            | value: Number                   | String                  | public        | Formats VND currency or returns 'Chưa có' when null                                        |
+  | when(value)             | value: Date/String              | String                  | public        | Formats timestamp using vi-VN locale in Asia/Ho_Chi_Minh timezone                          |
+  | localInput(value)       | value: Date/String              | String                  | public        | Converts ISO date into YYYY-MM-DDTHH:mm string for datetime-local inputs                   |
+  +-------------------------+---------------------------------+-------------------------+---------------+--------------------------------------------------------------------------------------------+
+
+
+[41/41] vela-web/frontend/src/lib/i18n.js
+Layer      : Frontend / Lib
+Summary    : Bilingual Vietnamese/English translation engine, UI/DB dictionaries, DOM walker, and React useLang hook.
+
+  A. Attributes
+  +---------------------------+---------------------------------------------+---------------+-------------------------------------------------------------------------+
+  | Attribute                 | Datatype                                    | Accessibility | Description                                                             |
+  +---------------------------+---------------------------------------------+---------------+-------------------------------------------------------------------------+
+  | DB_TRANSLATIONS           | Record<string, { vi: string; en: string }>  | public        | Bilingual dictionary for DB enum roles, statuses, and attendance codes  |
+  | I18N_KEYS                 | Record<string, { vi: string; en: string }>  | public        | Key-based dictionary mapping legacy menu/calendar keys to vi/en labels  |
+  | VN_TO_EN                  | Record<string, string>                      | public        | Extensive Vietnamese-to-English dictionary covering all UI screens      |
+  | PHRASE_PAIRS              | [string, string][]                          | private       | VN_TO_EN entries pre-sorted longest-first for substring replacement     |
+  | currentLang               | string ('vi' | 'en')                        | private       | In-memory language state mirrored to localStorage.app_lang              |
+  +---------------------------+---------------------------------------------+---------------+-------------------------------------------------------------------------+
+
+  B. Methods
+  +----------------------------------+-----------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | Method                           | Input                             | Output                  | Accessibility | Description                                                                       |
+  +----------------------------------+-----------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+  | getLang()                        | None                              | String                  | public        | Reads active language ('vi' default) from localStorage when in browser            |
+  | setLang(lang)                    | lang: String                      | Success/Failure         | public        | Persists language, dispatches app-lang-change event, runs applyDomTranslations    |
+  | translateText(text, targetLang)  | text: String, targetLang: String  | String                  | public        | Translates exact phrases or longest-first substrings when targetLang === "en"     |
+  | t(key, lang)                     | key: String, lang: String         | String                  | public        | Resolves I18N_KEYS, DB_TRANSLATIONS, or VN_TO_EN / natural Vietnamese             |
+  | applyDomTranslations(isEn)       | isEn: Boolean                     | Void                    | public        | Walks DOM text/placeholders/options to translate to EN or revert cached VI text   |
+  | useLang()                        | None                              | Language State          | public        | React hook binding language state, MutationObserver (EN mode only), and switcher  |
+  +----------------------------------+-----------------------------------+-------------------------+---------------+-----------------------------------------------------------------------------------+
+
