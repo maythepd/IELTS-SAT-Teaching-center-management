@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { config } from '../src/config.ts';
+import { config } from '../src/config/appConfig.ts';
 import { sql, query, transaction, close } from '../src/database/db_connection.ts';
 try {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(config.db.database)) throw new Error('Invalid DB_NAME');

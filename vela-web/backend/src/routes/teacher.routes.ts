@@ -1,0 +1,41 @@
+import { Router } from 'express';
+import { teacherController } from '../controllers/TeacherController.ts';
+import { authMiddleware } from '../middlewares/authMiddleware.ts';
+
+export const teacherRouter = Router();
+
+teacherRouter.use(authMiddleware.role('TEACHER', 'MANAGER'));
+teacherRouter.use(authMiddleware.teacherPermission);
+
+teacherRouter.get('/dashboard', authMiddleware.handle(teacherController.getDashboard));
+teacherRouter.get('/classes', authMiddleware.handle(teacherController.listClasses));
+teacherRouter.get('/classes/:id', authMiddleware.handle(teacherController.getClassDetail));
+teacherRouter.get('/courses', authMiddleware.handle(teacherController.listCourses));
+teacherRouter.get('/courses/:id', authMiddleware.handle(teacherController.getCourseDetail));
+teacherRouter.get('/classes/:id/materials', authMiddleware.handle(teacherController.listMaterials));
+teacherRouter.post('/classes/:id/materials', authMiddleware.handle(teacherController.createMaterial));
+teacherRouter.patch('/classes/:classId/materials/:id', authMiddleware.handle(teacherController.updateMaterial));
+teacherRouter.get('/classes/:id/assignments', authMiddleware.handle(teacherController.listAssignments));
+teacherRouter.post('/classes/:id/assignments', authMiddleware.handle(teacherController.createAssignment));
+teacherRouter.patch('/classes/:classId/assignments/:id', authMiddleware.handle(teacherController.updateAssignment));
+teacherRouter.get('/assignments/:id/submissions', authMiddleware.handle(teacherController.listSubmissions));
+teacherRouter.get('/submissions/:id', authMiddleware.handle(teacherController.getSubmission));
+teacherRouter.put('/submissions/:id/grade', authMiddleware.handle(teacherController.gradeSubmission));
+teacherRouter.get('/students/:id/progress', authMiddleware.handle(teacherController.getStudentProgress));
+teacherRouter.get('/students/:id/assessments/:score', authMiddleware.handle(teacherController.getStudentAssessment));
+teacherRouter.put('/students/:id/target', authMiddleware.handle(teacherController.setStudentTarget));
+teacherRouter.get('/events', authMiddleware.handle(teacherController.listEvents));
+teacherRouter.post('/events', authMiddleware.handle(teacherController.createEvent));
+teacherRouter.patch('/events/:id', authMiddleware.handle(teacherController.updateEvent));
+teacherRouter.get('/sessions/:id', authMiddleware.handle(teacherController.getSession));
+teacherRouter.put('/sessions/:id/record', authMiddleware.handle(teacherController.recordSession));
+teacherRouter.get('/sessions/:id/reports/:student', authMiddleware.handle(teacherController.getReport));
+teacherRouter.put('/sessions/:id/reports/:student', authMiddleware.handle(teacherController.saveReport));
+teacherRouter.get('/income', authMiddleware.handle(teacherController.getIncome));
+teacherRouter.get('/tests', authMiddleware.handle(teacherController.listTests));
+teacherRouter.get('/tests/:id', authMiddleware.handle(teacherController.getTestDetail));
+teacherRouter.post('/classes/:id/tests', authMiddleware.handle(teacherController.createTest));
+teacherRouter.patch('/classes/:classId/tests/:id', authMiddleware.handle(teacherController.updateTest));
+teacherRouter.get('/tests/:id/attempts', authMiddleware.handle(teacherController.listTestAttempts));
+teacherRouter.get('/attempts/:id', authMiddleware.handle(teacherController.getAttempt));
+teacherRouter.put('/attempts/:id/grade', authMiddleware.handle(teacherController.gradeAttempt));

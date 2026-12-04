@@ -1,4 +1,4 @@
-import { TeacherApp } from '../../../components/Screens';
+import { TeacherApp } from '../../../views/RoleRouterView';
 export default function Page() {
   return <TeacherApp />;
 }
