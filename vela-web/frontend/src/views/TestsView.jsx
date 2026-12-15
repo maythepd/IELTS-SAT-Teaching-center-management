@@ -148,9 +148,6 @@ export function AttemptList({
         label: 'Trạng thái',
         render: r => <Badge value={r.status} />
       }, {
-        key: 'violation_count',
-        label: 'Rời màn hình'
-      }, {
         key: 'action',
         label: 'Chi tiết',
         render: r => <Link href={base + '/attempts/' + r.attempt_id}>{staff ? 'Xem / chấm bài' : 'Mở bài / kết quả'}</Link>
@@ -220,23 +217,9 @@ export function Attempt({
           if (e.code !== 'TEST_ENDED') setError('Chưa lưu được đáp án: ' + e.message);
         });
       }, 15000);
-    const record = type => api('/student/attempts/' + id + '/violation', {
-      method: 'POST',
-      body: {
-        event_type: type
-      }
-    }).catch(e => setError('Không ghi nhận được trạng thái kết nối: ' + e.message));
-    const hidden = () => {
-        if (document.hidden) record('TAB_HIDDEN');
-      },
-      blur = () => record('WINDOW_BLUR');
-    document.addEventListener('visibilitychange', hidden);
-    window.addEventListener('blur', blur);
     return () => {
       clearInterval(interval);
       clearInterval(autosave);
-      document.removeEventListener('visibilitychange', hidden);
-      window.removeEventListener('blur', blur);
     };
   }, [running, id]);
   const remaining = state.data ? Math.max(0, Math.floor((new Date(state.data.deadline_at).getTime() - now - timerOffset.current) / 1000)) : 0;
@@ -257,7 +240,7 @@ export function Attempt({
       answersRef.current = next;
       return next;
     });
-  return <><PageTitle title={attempt.title} subtitle={staff ? 'Chấm bài & xem dấu hiệu rời màn hình' : 'Đáp án được tự lưu mỗi 15 giây. Thời hạn do server kiểm soát.'} />{running && <div className="exam-timer"><strong>Còn lại {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</strong><span><button onClick={() => save().then(() => notice('Đã lưu.')).catch(e => setError(e.message))}>Lưu ngay</button> <button onClick={finish}>Nộp bài</button></span></div>}{error && <p className="error">{error}</p>}<section className="card"><Badge value={attempt.status} />{staff && <p>Rời màn hình được ghi nhận: {attempt.violation_count}. Đây là tín hiệu cần xem xét, không tự kết luận gian lận.</p>}{questions.map((q, i) => {
+  return <><PageTitle title={attempt.title} subtitle={staff ? 'Chấm bài và xem kết quả' : 'Đáp án được tự lưu mỗi 15 giây. Thời hạn do server kiểm soát.'} />{running && <div className="exam-timer"><strong>Còn lại {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</strong><span><button onClick={() => save().then(() => notice('Đã lưu.')).catch(e => setError(e.message))}>Lưu ngay</button> <button onClick={finish}>Nộp bài</button></span></div>}{error && <p className="error">{error}</p>}<section className="card"><Badge value={attempt.status} />{questions.map((q, i) => {
         const answer = attempt.answers.find(a => a.question_id === q.question_id),
           value = answers[q.question_id] || {};
         return <div className="exam-question" key={q.question_id}><span className="course-tag">{q.section_code} · {q.points} điểm thô</span><h3>Câu {i + 1}</h3><p>{q.prompt}</p>{q.media_url && <div style={{ margin: '10px 0', padding: '10px 14px', background: '#f5f8ff', borderRadius: 6, border: '1px solid #d4e2fc' }}><p style={{ margin: '0 0 6px', fontWeight: 600, fontSize: 12, color: 'var(--navy)' }}>📎 Tệp / Tư liệu đính kèm:</p><div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><audio controls src={q.media_url} style={{ height: 32 }} /><a href={q.media_url} target="_blank" rel="noreferrer" style={{ fontWeight: 600, fontSize: 12 }}>📥 Mở / Tải file đính kèm (PDF, Word, MP3)</a></div></div>}{running ? q.question_type === 'MCQ' ? parseOptions(q.options_json).map((option, j) => {

@@ -5,8 +5,8 @@ export class BusinessRules {
     return new Date(aStart) < new Date(bEnd) && new Date(aEnd) > new Date(bStart);
   }
 
-  public static enrollmentState(paymentStatus: string, approved: boolean): string {
-    return paymentStatus === 'PAID' ? (approved ? 'SUCCESS' : 'PENDING_APPROVAL') : 'PENDING_PAYMENT';
+  public static enrollmentState(paymentStatus: string, eligible: boolean): string {
+    return paymentStatus === 'PAID' ? (eligible ? 'SUCCESS' : 'PAID_NEEDS_REVIEW') : 'PENDING_PAYMENT';
   }
 
   public static periodBounds(period: string): PeriodBounds {
@@ -43,8 +43,8 @@ export function overlaps(aStart: string | Date, aEnd: string | Date, bStart: str
   return BusinessRules.overlaps(aStart, aEnd, bStart, bEnd);
 }
 
-export function enrollmentState(paymentStatus: string, approved: boolean): string {
-  return BusinessRules.enrollmentState(paymentStatus, approved);
+export function enrollmentState(paymentStatus: string, eligible: boolean): string {
+  return BusinessRules.enrollmentState(paymentStatus, eligible);
 }
 
 export function periodBounds(period: string): PeriodBounds {

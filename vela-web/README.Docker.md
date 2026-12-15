@@ -116,3 +116,15 @@ docker run -d \
 | `SMTP_PORT` | `587` | Cổng SMTP |
 | `SMTP_USER` | - | Tài khoản SMTP |
 | `SMTP_PASS` | - | Mật khẩu SMTP |
+
+## Học phí và ghi danh
+
+Điền PAYMENT_BANK_CODE, PAYMENT_ACCOUNT_NUMBER, PAYMENT_ACCOUNT_NAME và SEPAY_WEBHOOK_API_KEY trong file .env cạnh file compose được dùng. Tham khảo các biến ở .env.docker.example rồi tạo lại container bằng docker compose up -d --build. Không ghi tài khoản/API key thật vào source. Thiếu bank/account, hệ thống báo chưa cấu hình QR, không hiển thị QR thanh toán giả.
+
+QR chứa tài khoản công ty, học phí đã chốt và mã PAY riêng cho đăng ký. SePay gửi thông báo đến HTTPS công khai /api/payments/webhook với Authorization: Apikey <SEPAY_WEBHOOK_API_KEY>. Phải cấu hình SePay và endpoint truy cập được từ Internet để tự xác nhận tiền; localhost không tự nhận webhook thật. Tài liệu URL QR: https://developer.sepay.vn/vi/sepay-webhooks/tao-qr-va-form-thanh-toan .
+
+Sau xác nhận đúng tiền, hệ thống tự kiểm tra điều kiện lớp và hoàn tất ghi danh. Lớp 1:1 đầy, lớp đóng/kết thúc hoặc đăng ký đã hủy không tự được cấp quyền; khoản tiền nhận được vẫn được giữ để đối soát. Trạng thái PAID_NEEDS_REVIEW dùng cho khoản đã nhận tiền nhưng chưa thể ghi danh.
+
+Thanh toán ngoài hệ thống: Manager mở Ghi danh, chọn “Ghi danh thanh toán ngoài hệ thống”, chọn Student đã có tài khoản đang hoạt động và lớp, nhập số tiền thực nhận cùng ghi chú. Hệ thống tạo hoặc dùng lại enrollment và xác nhận tiền/ghi danh trong một thao tác. Đăng ký có sẵn cũng có nút xác nhận tiền và ghi danh; không cần lần duyệt thứ hai. Không có chức năng tự hoàn tiền ngân hàng.
+
+Không cần migration mới: giữ cột approved (cờ đã tiếp nhận vào lớp), approved_by (NULL khi hệ thống tự tiếp nhận; ID Manager khi tiếp nhận thủ công) và dữ liệu lịch sử. Anti-cheat theo tab/focus đã được gỡ khỏi giao diện và API; các bảng/cột lịch sử được giữ nguyên. Đồng hồ làm bài, tự lưu, tự nộp khi hết giờ và phân quyền vẫn hoạt động theo logic cũ.

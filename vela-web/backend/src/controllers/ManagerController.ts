@@ -88,6 +88,10 @@ export class ManagerController {
     return this.enrollmentPaymentModel.listAllEnrollments();
   };
 
+  public createEnrollment = async (req: Request) => {
+    return this.enrollmentPaymentModel.enrollOffline(req.user as any, req.body);
+  };
+
   public confirmOfflinePayment = async (req: Request) => {
     return this.enrollmentPaymentModel.offline(req.user as any, Validator.integer(req.params.id), req.body);
   };

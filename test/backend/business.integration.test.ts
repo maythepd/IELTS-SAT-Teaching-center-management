@@ -12,6 +12,7 @@ test('SQL + HTTP: account, payment, learning, schedule and payroll flows', {
   const run = Date.now().toString(36);
   process.env.SEPAY_WEBHOOK_API_KEY = randomBytes(24).toString('hex');
   process.env.PAYMENT_ACCOUNT_NUMBER = 'TEST-ACCOUNT';
+  process.env.PAYMENT_BANK_CODE = 'Vietcombank';
   process.env.MFA_REQUIRED = 'true';
   process.env.DATA_DIRECTORY = '../../test/artifacts/files';
   const { app } = await import('../../vela-web/backend/src/app.ts');
@@ -136,19 +137,20 @@ test('SQL + HTTP: account, payment, learning, schedule and payroll flows', {
     assert.equal((await api(manager, '/manager/courses/' + course.course_id)).classes.length, 2);
     await api(teacher, '/teacher/courses/' + course.course_id, 'PATCH', { ...detail, name: 'Unauthorized' }, 403);
   });
-  await t.test('QR before start, manual receipt separately from enrollment approval, access denied until approved', async () => {
+  await t.test('dynamic QR and one-step manual confirmation and admission', async () => {
     enrollment = await api(student, '/student/enrollments', 'POST', { class_id: group.class_id });
     payment = await api(student, `/student/enrollments/${enrollment.enrollment_id}/payment`, 'POST');
     assert.match(payment.reference, /^PAY[A-F0-9]{12}$/);
-    assert.equal(payment.qr_placeholder, true);
+    assert.equal(new URL(payment.qr_url).searchParams.get('des'), payment.reference);
+    assert.equal(new URL(payment.qr_url).searchParams.get('amount'), '2000000');
     await api(student, '/student/classes/' + group.class_id, 'GET', undefined, 403);
     await api(manager, `/manager/enrollments/${enrollment.enrollment_id}/approval`, 'PUT', { approved: true }, 422);
     await api(manager, `/manager/enrollments/${enrollment.enrollment_id}/confirm-offline`, 'POST', { amount: 1, note: 'Wrong amount' }, 422);
     await api(manager, `/manager/enrollments/${enrollment.enrollment_id}/confirm-offline`, 'POST', { amount: 2000000 }, 422);
     await api(manager, `/manager/enrollments/${enrollment.enrollment_id}/confirm-offline`, 'POST', { amount: 2000000, note: 'Test receipt; no real transfer' });
-    assert.equal((await api(student, '/student/enrollments/' + enrollment.enrollment_id)).status, 'PENDING_APPROVAL');
-    await api(student, '/student/classes/' + group.class_id, 'GET', undefined, 403);
-    await api(manager, `/manager/enrollments/${enrollment.enrollment_id}/approval`, 'PUT', { approved: true });
+    assert.equal((await api(student, '/student/enrollments/' + enrollment.enrollment_id)).status, 'SUCCESS');
+    const [admission] = await query('SELECT approved_by FROM enrollment WHERE enrollment_id=@id', {id:enrollment.enrollment_id});
+    assert.equal(admission.approved_by, manager.user.account_id);
     await api(student, '/student/classes/' + group.class_id);
     const late = await api(student, '/student/enrollments', 'POST', { class_id: started.class_id });
     assert.equal((await api(student, `/student/enrollments/${late.enrollment_id}/payment`, 'POST')).offline, true);
@@ -169,8 +171,45 @@ test('SQL + HTTP: account, payment, learning, schedule and payroll flows', {
     assert.equal((await api(outsider, '/student/enrollments/' + en.enrollment_id)).payment_status, 'UNPAID');
     await webhook(event, 200); await webhook(event, 200);
     const [count] = await query('SELECT COUNT(*) n FROM payment_event WHERE external_id=@id', { id: event.id }); assert.equal(count.n, 1);
-    assert.equal((await api(outsider, '/student/enrollments/' + en.enrollment_id)).status, 'PENDING_APPROVAL');
-    await api(outsider, '/student/classes/' + group.class_id, 'GET', undefined, 403);
+    assert.equal((await api(outsider, '/student/enrollments/' + en.enrollment_id)).status, 'SUCCESS');
+    await api(outsider, '/student/classes/' + group.class_id);
+    const [admission] = await query('SELECT approved_by FROM enrollment WHERE enrollment_id=@id', {id:en.enrollment_id});
+    assert.equal(admission.approved_by, null);
+    // Restore the outsider authorization fixture for subsequent unrelated tests.
+    await api(manager, `/manager/enrollments/${en.enrollment_id}/approval`, 'PUT', {approved:false});
+  });
+  await t.test('Manager creates offline request for an existing Student and completes it once', async () => {
+    const manualClass = await api(manager, `/manager/courses/${course.course_id}/classes`, 'POST', {
+      code:`MANUAL-${run}`,format:'GROUP',teacher_id:teacher.user.teacher_id,tuition_amount:100000,
+      starts_at:new Date(Date.now()+86400000).toISOString(),ends_at:new Date(Date.now()+30*86400000).toISOString()
+    });
+    const body={student_id:outsider.user.student_id,class_id:manualClass.class_id,amount:100000,note:'Offline receipt test'};
+    await api(student,'/manager/enrollments','POST',body,403);
+    await api(manager,'/manager/enrollments','POST',{...body,amount:1},422);
+    assert.equal((await query('SELECT enrollment_id FROM enrollment WHERE student_id=@s AND class_id=@c',{s:body.student_id,c:body.class_id})).length,0);
+    const created=await api(manager,'/manager/enrollments','POST',body);
+    const repeated=await api(manager,'/manager/enrollments','POST',body);
+    assert.equal(created.enrollment_id,repeated.enrollment_id);
+    const [row]=await query('SELECT status,payment_status,approved_by FROM enrollment WHERE enrollment_id=@id',{id:created.enrollment_id});
+    assert.equal(row.status,'SUCCESS');assert.equal(row.payment_status,'PAID');assert.equal(row.approved_by,manager.user.account_id);
+    const [receipts]=await query('SELECT COUNT(*) n FROM tuition_payment WHERE enrollment_id=@id',{id:created.enrollment_id});assert.equal(receipts.n,1);
+    await api(manager,`/manager/enrollments/${created.enrollment_id}/approval`,'PUT',{approved:false});
+  });
+  await t.test('concurrent one-to-one receipts keep both payments but admit only one Student', async () => {
+    const one=await api(manager, `/manager/courses/${course.course_id}/classes`, 'POST', {
+      code:`ONE-${run}`,format:'INDIVIDUAL',teacher_id:teacher.user.teacher_id,tuition_amount:100000,
+      starts_at:new Date(Date.now()+86400000).toISOString(),ends_at:new Date(Date.now()+30*86400000).toISOString()
+    });
+    const requests=await Promise.all([student,outsider].map(who=>api(who,'/student/enrollments','POST',{class_id:one.class_id})));
+    await Promise.all(requests.map(e=>api(manager,`/manager/enrollments/${e.enrollment_id}/confirm-offline`,'POST',{amount:100000,note:'Concurrent receipt fixture'})));
+    const rows=await query('SELECT status,payment_status FROM enrollment WHERE class_id=@id',{id:one.class_id});
+    assert.equal(rows.filter(e=>e.status==='SUCCESS').length,1);
+    assert.equal(rows.filter(e=>e.status==='PAID_NEEDS_REVIEW').length,1);
+    assert.equal(rows.filter(e=>e.payment_status==='PAID').length,2);
+    for(const e of requests)await api(manager,`/manager/enrollments/${e.enrollment_id}/approval`,'PUT',{approved:false});
+  });
+  await t.test('anti-cheat event endpoint is removed', async () => {
+    await api(student, '/student/attempts/1/violation', 'POST', {event_type:'TAB_HIDDEN'}, 404);
   });
   await t.test('materials, upload/download permissions, assignment submission, grading and progress', async () => {
     const data = new FormData(); data.append('file', new Blob(['Test lesson content'], { type: 'text/plain' }), 'lesson.txt');
@@ -360,6 +399,7 @@ test('SQL + HTTP: account, payment, learning, schedule and payroll flows', {
     await api(outsider,'/auth/me','GET',undefined,403);
     await api({},'/auth/login','POST',{email:email('outsider'),password},403);
     const [pending]=await query('SELECT enrollment_id FROM enrollment WHERE student_id=@student AND class_id=@class',{student:outsider.user.student_id,class:group.class_id});
+    await query("UPDATE enrollment SET status='PAID_NEEDS_REVIEW',approved=0 WHERE enrollment_id=@id",{id:pending.enrollment_id});
     await api(manager,`/manager/enrollments/${pending.enrollment_id}/approval`,'PUT',{approved:true});
     await api(outsider,'/auth/me');
   });

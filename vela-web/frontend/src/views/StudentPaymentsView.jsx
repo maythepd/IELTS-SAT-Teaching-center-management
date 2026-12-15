@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useData, Loading, PageTitle, Table, Badge, Action } from './SharedUiView';
 import { api, money } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -35,16 +35,35 @@ export function Payment({
   id
 }) {
   const state = useData('/student/enrollments/' + id),
-    [payment, setPayment] = useState(null);
+    [payment, setPayment] = useState(null),
+    [live, setLive] = useState(null), [pollError, setPollError] = useState('');
+  useEffect(() => { setPayment(null); }, [id]);
+  useEffect(() => {
+    if (!state.data || state.data.status === 'SUCCESS' || state.data.status === 'CANCELLED') return;
+    // Poll without clearing the loaded page. Refresh failures remain visible and retryable.
+    let active = true, timer;
+    const poll = async () => {
+      try {
+        const current = await api('/student/enrollments/' + id);
+        if (!active) return;
+        setLive(current); setPollError('');
+        if (current.status === 'SUCCESS' || current.status === 'CANCELLED') return;
+      } catch (error) { if (active) setPollError(error.message); }
+      if (active) timer = setTimeout(poll, 5000);
+    };
+    timer = setTimeout(poll, 5000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [id, state.data]);
+  useEffect(() => { setLive(null); }, [id, state.data]);
   if (!state.data) return <Loading {...state} />;
-  const e = state.data;
-  return <><PageTitle title={e.name + ' · ' + e.code} subtitle="Sau thanh toán, quản lý sẽ duyệt quyền vào lớp."><button onClick={state.reload}>{t('Kiểm tra trạng thái')}</button></PageTitle><section className="card"><div className="inline"><Badge value={e.status} /><Badge value={e.payment_status} /></div><p className="course-price">{money(e.fee_snapshot)}</p>{e.status === 'SUCCESS' ? <Link href={'/student/classes/' + e.class_id}>{t('Vào lớp →')}</Link> : e.payment_status === 'PAID' ? <p className="notice">{t('Đã nhận thanh toán. Đang chờ Manager duyệt vào lớp.')}</p> : new Date(e.starts_at) <= new Date() ? <p className="notice">Your enrollment is recorded and a salesperson will contact you shortly for payment.</p> : <Action className="primary" work={() => api('/student/enrollments/' + id + '/payment', {
+  const e = live || state.data;
+  return <><PageTitle title={e.name + ' · ' + e.code} subtitle="Xác nhận đủ tiền và đủ điều kiện lớp: hệ thống tự cấp quyền vào lớp."><button onClick={state.reload}>{t('Kiểm tra trạng thái')}</button></PageTitle><section className="card"><div className="inline"><Badge value={e.status} /><Badge value={e.payment_status} /></div><p className="course-price">{money(e.fee_snapshot)}</p>{e.status === 'SUCCESS' ? <Link href={'/student/classes/' + e.class_id}>{t('Vào lớp →')}</Link> : e.status === 'CANCELLED' ? <p className="notice">Đăng ký đã hủy. Liên hệ quản lý để đối soát khoản tiền nếu có.</p> : e.payment_status === 'PAID' ? <p className="notice">Đã nhận tiền. Đăng ký cần quản lý xử lý điều kiện lớp.</p> : new Date(e.starts_at) <= new Date() ? <p className="notice">Your enrollment is recorded and a salesperson will contact you shortly for payment.</p> : <Action className="primary" work={() => api('/student/enrollments/' + id + '/payment', {
         method: 'POST'
-      })} onDone={setPayment}>{t('Hiện QR thanh toán')}</Action>}{payment?.qr_url && <div style={{
+      })} onDone={setPayment}>{t('Hiện QR thanh toán')}</Action>}{pollError && <p className="error">Chưa cập nhật được trạng thái: {pollError}. Có thể bấm Kiểm tra trạng thái.</p>}{e.payment_status !== 'PAID' && e.status !== 'CANCELLED' && payment?.qr_url && <div style={{
         marginTop: 20
-      }}><img src={payment.qr_url} alt="QR tài khoản công ty" width="320" height="400" style={{
+      }}><img src={payment.qr_url} alt="QR học phí riêng cho đăng ký" width="320" height="400" style={{
           objectFit: 'contain'
-        }} /><p>{payment.qr_placeholder ? 'Ảnh placeholder — chưa dùng để chuyển tiền. Quản lý cần thay QR công ty thật.' : 'QR dùng chung của công ty. Nhập đúng số tiền và nội dung dưới đây trong ứng dụng ngân hàng.'}</p><p>Nội dung bắt buộc: <strong>{payment.reference}</strong></p><p>Chuyển đúng {money(payment.amount)}. Trạng thái được xác nhận qua SePay (nếu đã cấu hình) hoặc sau khi Manager kiểm tra tiền thực nhận.</p></div>}</section><section className="card"><Table rows={e.payments} columns={[{
+        }} /><p>QR đã điền số tiền và mã chuyển khoản riêng cho đăng ký này. Kiểm tra tài khoản nhận trước khi chuyển.</p><p>Nội dung bắt buộc: <strong>{payment.reference}</strong></p><p>Chuyển đúng {money(payment.amount)}. SePay hoặc Manager xác nhận tiền thực nhận; hệ thống tự hoàn tất ghi danh nếu lớp đủ điều kiện.</p></div>}</section><section className="card"><Table rows={e.payments} columns={[{
         key: 'reference',
         label: 'Nội dung'
       }, {

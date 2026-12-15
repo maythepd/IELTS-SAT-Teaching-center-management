@@ -117,10 +117,6 @@ export class StudentController {
   public submitTest = async (req: Request) => {
     return this.testModel.submitTest(req.user as any, Validator.integer(req.params.id));
   };
-
-  public recordViolation = async (req: Request) => {
-    return this.testModel.violations(req.user as any, Validator.integer(req.params.id), req.body);
-  };
 }
 
 export const studentController = new StudentController(

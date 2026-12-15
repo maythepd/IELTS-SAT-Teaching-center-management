@@ -346,17 +346,6 @@ export class PracticeTestModel {
     return { message: 'Đã lưu điểm; kết quả công bố khi chấm đủ.' };
   }
 
-  public async violations(user: SessionUser, id: number, body: Record<string, any>): Promise<{ recorded: boolean }> {
-    const a = await this.attemptAccess(user, id);
-    if (a.status !== 'IN_PROGRESS' || user.role !== 'STUDENT') return { recorded: false };
-    const type = ['TAB_HIDDEN', 'WINDOW_BLUR', 'FULLSCREEN_EXIT'].includes(body.event_type) ? body.event_type : 'UNKNOWN';
-    await query(
-      `INSERT security_event(account_id,attempt_id,event_type) VALUES(@u,@id,@type); UPDATE ${this.attemptTable} SET violation_count=violation_count+1 WHERE attempt_id=@id AND violation_count<1000`,
-      { u: user.account_id, id, type }
-    );
-    return { recorded: true };
-  }
-
   public async attempts(user: SessionUser, testId: number | null = null): Promise<any[]> {
     if (testId) {
       const t = await this.testDetail(user, testId);

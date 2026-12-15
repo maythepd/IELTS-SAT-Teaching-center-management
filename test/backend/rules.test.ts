@@ -3,8 +3,8 @@ import { enrollmentState, scoreValid, overlaps, paymentMatch, periodBounds } fro
 function equal(actual, expected) {
   if (actual !== expected) throw new Error(`Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);
 }
-test('paid tuition alone does not grant enrollment before manager approval', () => {
-  equal(enrollmentState('PAID', false), 'PENDING_APPROVAL');
+test('paid tuition completes enrollment only when class eligibility succeeds', () => {
+  equal(enrollmentState('PAID', false), 'PAID_NEEDS_REVIEW');
   equal(enrollmentState('PAID', true), 'SUCCESS');
   equal(enrollmentState('UNPAID', true), 'PENDING_PAYMENT');
 });

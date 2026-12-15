@@ -20,6 +20,7 @@ managerRouter.patch('/courses/:id', authMiddleware.handle(managerController.upda
 managerRouter.post('/courses/:id/classes', authMiddleware.handle(managerController.createClass));
 managerRouter.patch('/courses/:course/classes/:id', authMiddleware.handle(managerController.updateClass));
 managerRouter.get('/enrollments', authMiddleware.handle(managerController.listEnrollments));
+managerRouter.post('/enrollments', authMiddleware.handle(managerController.createEnrollment));
 managerRouter.post('/enrollments/:id/confirm-offline', authMiddleware.handle(managerController.confirmOfflinePayment));
 managerRouter.put('/enrollments/:id/approval', authMiddleware.handle(managerController.approveEnrollment));
 managerRouter.get('/payments', authMiddleware.handle(managerController.listPayments));

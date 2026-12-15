@@ -67,23 +67,18 @@ export async function browserFlows({ apiURL, run, email, password, tokenFor, tea
     await card.getByRole('button', { name: 'Đăng ký lớp', exact: true }).click();
     await student.waitForURL('**/student/enrollments/*');
     await student.getByRole('button', { name: 'Hiện QR thanh toán', exact: true }).click();
-    await student.getByRole('img', { name: 'QR tài khoản công ty' }).waitFor();
+    await student.getByRole('img', { name: 'QR học phí riêng cho đăng ký' }).waitFor();
     assert.match(await student.locator('strong').filter({ hasText: /^PAY/ }).textContent(), /^PAY[A-F0-9]{12}$/);
     await student.screenshot({ path: fileURLToPath(new URL('student-qr.png', output)), fullPage: true });
 
     await manager.goto(baseURL + '/manager/enrollments');
     let enrollment = manager.getByRole('row').filter({ hasText: code });
-    await enrollment.getByRole('button', { name: 'Xác nhận đã nhận tiền', exact: true }).click();
+    await enrollment.getByRole('button', { name: 'Xác nhận tiền & ghi danh', exact: true }).click();
     await manager.getByLabel('Nội dung xác nhận').fill('Browser test only; no bank transaction');
-    await manager.getByRole('button', { name: 'Xác nhận đã thực nhận', exact: true }).click();
+    await manager.locator('form').getByRole('button', { name: 'Xác nhận tiền & ghi danh', exact: true }).click();
     enrollment = manager.getByRole('row').filter({ hasText: code });
-    await enrollment.getByRole('button', { name: 'Duyệt vào lớp', exact: true }).waitFor();
     await student.reload();
-    await student.getByText('Đã nhận thanh toán. Đang chờ Manager duyệt vào lớp.', { exact: true }).waitFor();
-    assert.equal(await student.getByRole('link', { name: 'Vào lớp →' }).count(), 0);
-    await enrollment.getByRole('button', { name: 'Duyệt vào lớp', exact: true }).click();
-    await enrollment.getByText('SUCCESS', { exact: true }).waitFor();
-    await student.reload();
+    await student.getByRole('link', { name: 'Vào lớp →' }).waitFor();
     await student.getByRole('link', { name: 'Vào lớp →' }).click();
     await student.waitForURL('**/student/classes/' + group.class_id);
 

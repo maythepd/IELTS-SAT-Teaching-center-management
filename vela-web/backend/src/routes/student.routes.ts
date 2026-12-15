@@ -26,4 +26,3 @@ studentRouter.get('/attempts', authMiddleware.handle(studentController.listAttem
 studentRouter.get('/attempts/:id', authMiddleware.handle(studentController.getAttempt));
 studentRouter.put('/attempts/:id/answers', authMiddleware.handle(studentController.saveAnswers));
 studentRouter.post('/attempts/:id/submit', authMiddleware.handle(studentController.submitTest));
-studentRouter.post('/attempts/:id/violation', authMiddleware.handle(studentController.recordViolation));

@@ -1,0 +1,7 @@
+{
+  "demo": true,
+  "not_a_bank_qr": true,
+  "reference": "PAYD00D00000001",
+  "class": "MINI-DEMO-SAT-01",
+  "amount_vnd": 1500000
+}

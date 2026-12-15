@@ -1,0 +1,35 @@
+### DEMO LOCAL ONLY: không phải thông báo ngân hàng thật.
+### App phải dùng cùng SEPAY_WEBHOOK_API_KEY và PAYMENT_ACCOUNT_NUMBER.
+@baseUrl = http://localhost:4000/api
+@webhookKey = mini-demo-local-only
+@demoAccount = DEMO_ACCOUNT_ONLY
+
+### Student 1 / MINI-DEMO-SAT-01 / 1.500.000 VND.
+### Sau seed, gửi một lần: thanh toán được xác nhận và tự ghi danh nếu lớp đủ điều kiện.
+POST {{baseUrl}}/payments/webhook
+Content-Type: application/json
+Authorization: Apikey {{webhookKey}}
+
+{
+  "id": "MINI-DEMO-RECEIPT-001",
+  "transferType": "in",
+  "accountNumber": "{{demoAccount}}",
+  "transferAmount": 1500000,
+  "content": "PAYD00D00000001"
+}
+
+### Gửi lại request ở trên để kiểm tra chống xử lý trùng.
+### Không tạo giao dịch/ghi danh trùng và không tăng doanh thu thêm lần nữa.
+
+### Giao dịch sai số tiền: chỉ nên thử trước request đúng trên database demo mới.
+POST {{baseUrl}}/payments/webhook
+Content-Type: application/json
+Authorization: Apikey {{webhookKey}}
+
+{
+  "id": "MINI-DEMO-WRONG-AMOUNT-001",
+  "transferType": "in",
+  "accountNumber": "{{demoAccount}}",
+  "transferAmount": 1000,
+  "content": "PAYD00D00000001"
+}

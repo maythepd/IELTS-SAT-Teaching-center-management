@@ -59,11 +59,11 @@ export function ManagerDashboard({ user }) {
               <small>{t('Lũy kế:')} {money(state.data.all_time_revenue)}</small>
             </div>
             <div className="stat">
-              {t('Ghi danh chờ duyệt')}
+              {t('Ghi danh cần xử lý')}
               <strong style={{ color: state.data.pending_enrollment_count > 0 ? '#b91c1c' : 'inherit' }}>
                 {state.data.pending_enrollment_count}
               </strong>
-              <small>{t('Cần xác nhận học phí / duyệt')}</small>
+              <small>{t('Cần xác nhận tiền / xử lý')}</small>
             </div>
             <div className="stat">
               {t('Buổi dạy chờ duyệt lương')}
@@ -90,7 +90,7 @@ export function ManagerDashboard({ user }) {
                   { key: 'class_code', label: 'Lớp' },
                   { key: 'fee_snapshot', label: 'Học phí', render: r => money(r.fee_snapshot) },
                   { key: 'payment_status', label: 'Thanh toán', render: r => <Badge value={r.payment_status} /> },
-                  { key: 'approved', label: 'Duyệt lớp', render: r => <Badge value={r.approved ? 'Đã duyệt' : 'Chờ duyệt'} /> },
+                  { key: 'status', label: 'Ghi danh', render: r => <Badge value={r.status} /> },
                   {
                     key: 'action',
                     label: 'Thao tác',
@@ -277,53 +277,65 @@ function Permissions({
 }
 export function EnrollmentManagement() {
   const state = useData('/manager/enrollments'),
-    [selected, setSelected] = useState(null);
-  return <><PageTitle title="Duyệt ghi danh" subtitle="Thanh toán và phê duyệt vào lớp là hai trạng thái riêng." />{!state.data ? <Loading {...state} /> : <section className="card"><Table rows={state.data} columns={[{
-        key: 'full_name',
-        label: 'Học sinh'
+    [selected, setSelected] = useState(null),
+    [creating, setCreating] = useState(false),
+    [manualValues, setManualValues] = useState({});
+  const accounts = useData(creating ? '/manager/accounts' : null);
+  const classes = useData(creating ? '/teacher/classes' : null);
+  const selectedClass = (classes.data || []).find(row => String(row.class_id) === String(manualValues.class_id));
+  const existing = (state.data || []).find(row =>
+    String(row.class_id) === String(manualValues.class_id) && String(row.student_id) === String(manualValues.student_id)
+  );
+  const fee = existing?.fee_snapshot ?? selectedClass?.tuition_amount;
+  const done = () => { setSelected(null); setCreating(false); state.reload(); };
+  return <><PageTitle title="Ghi danh" subtitle="Thanh toán online tự hoàn tất; Manager ghi nhận khoản tiền ngoài hệ thống.">
+    <button className="primary" onClick={() => { setSelected(null); setManualValues({}); setCreating(true); }}>Ghi danh thanh toán ngoài hệ thống</button>
+  </PageTitle>{!state.data ? <Loading {...state} /> : <section className="card"><Table rows={state.data} columns={[{
+        key: 'full_name', label: 'Học sinh'
       }, {
-        key: 'code',
-        label: 'Lớp'
+        key: 'code', label: 'Lớp'
       }, {
-        key: 'fee_snapshot',
-        label: 'Học phí',
-        render: r => money(r.fee_snapshot)
+        key: 'fee_snapshot', label: 'Học phí', render: row => money(row.fee_snapshot)
       }, {
-        key: 'payment_status',
-        label: 'Thanh toán',
-        render: r => <Badge value={r.payment_status} />
+        key: 'payment_status', label: 'Thanh toán', render: row => <Badge value={row.payment_status} />
       }, {
-        key: 'status',
-        label: 'Ghi danh',
-        render: r => <Badge value={r.status} />
+        key: 'status', label: 'Ghi danh', render: row => <Badge value={row.status} />
       }, {
-        key: 'actions',
-        label: 'Thao tác',
-        render: r => <div className="inline">{r.payment_status === 'PAID' && r.status !== 'SUCCESS' && <Action work={() => api('/manager/enrollments/' + r.enrollment_id + '/approval', {
-            method: 'PUT',
-            body: {
-              approved: true
-            }
-          })} onDone={state.reload}>Duyệt vào lớp</Action>}{r.payment_status !== 'PAID' && <button onClick={() => setSelected(r)}>Xác nhận đã nhận tiền</button>}</div>
-      }]} /></section>}{selected && <section className="card"><h2>Xác nhận tiền — {selected.full_name}</h2><Form key={selected.enrollment_id} initial={{
-        amount: selected.fee_snapshot
-      }} fields={[{
-        name: 'amount',
-        label: 'Số tiền đã nhận',
-        type: 'number',
-        required: true
-      }, {
-        name: 'note',
-        label: 'Nội dung xác nhận',
-        required: true
-      }]} submit={body => api('/manager/enrollments/' + selected.enrollment_id + '/confirm-offline', {
-        method: 'POST',
-        body
-      })} label="Xác nhận đã thực nhận" onDone={() => {
-        state.reload();
-        setSelected(null);
-      }} /></section>}</>;
+        key: 'actions', label: 'Thao tác', render: row => <div className="inline">
+          {row.payment_status === 'PAID' && ['PENDING_APPROVAL', 'PAID_NEEDS_REVIEW'].includes(row.status) &&
+            <Action work={() => api('/manager/enrollments/' + row.enrollment_id + '/approval', {
+              method: 'PUT', body: { approved: true }
+            })} onDone={state.reload}>Thử hoàn tất ghi danh</Action>}
+          {row.payment_status !== 'PAID' && row.status !== 'CANCELLED' &&
+            <button onClick={() => { setCreating(false); setSelected(row); }}>Xác nhận tiền & ghi danh</button>}
+        </div>
+      }]} /></section>}
+    {creating && <section className="card"><h2>Ghi danh thanh toán ngoài hệ thống</h2>
+      <p>Chọn Student đã có tài khoản. Hệ thống tạo hoặc sử dụng lại đăng ký, xác nhận tiền và ghi danh trong một thao tác.</p>
+      {!accounts.data || !classes.data ? <Loading error={accounts.error || classes.error} reload={() => { accounts.reload(); classes.reload(); }} /> : <>
+        <Form fields={[
+          { name: 'student_id', label: 'Học viên', required: true, options: accounts.data.filter(row => row.role === 'STUDENT' && row.student_id && row.status === 'ACTIVE').map(row => ({ value: row.student_id, label: row.full_name + ' — ' + row.email })) },
+          { name: 'class_id', label: 'Lớp', required: true, options: classes.data.filter(row => row.status === 'OPEN' && new Date(row.ends_at) > new Date()).map(row => ({ value: row.class_id, label: row.code + ' — ' + row.course_name })) },
+          { name: 'amount', label: 'Số tiền đã nhận', type: 'number', min: 1, step: 1, required: true },
+          { name: 'note', label: 'Nội dung xác nhận', required: true, wide: true }
+        ]} onValuesChange={setManualValues} submit={body => api('/manager/enrollments', { method: 'POST', body })}
+          label="Xác nhận tiền & ghi danh" onDone={done} />
+        {fee != null && <p className="notice">Học phí cần đối soát: {money(fee)}{existing ? ' (đăng ký hiện có)' : ''}.</p>}
+      </>}
+      <button onClick={() => setCreating(false)}>Hủy</button>
+    </section>}
+    {selected && <section className="card"><h2>Xác nhận tiền — {selected.full_name}</h2>
+      <Form key={selected.enrollment_id} initial={{ amount: selected.fee_snapshot }} fields={[
+        { name: 'amount', label: 'Số tiền đã nhận', type: 'number', min: 1, step: 1, required: true },
+        { name: 'note', label: 'Nội dung xác nhận', required: true }
+      ]} submit={body => api('/manager/enrollments/' + selected.enrollment_id + '/confirm-offline', {
+        method: 'POST', body
+      })} label="Xác nhận tiền & ghi danh" onDone={done} />
+      <button onClick={() => setSelected(null)}>Hủy</button>
+    </section>}
+  </>;
 }
+
 export function Payments() {
   const [selected, setSelected] = useState(null);
   const state = useData('/manager/payments'),
