@@ -20,6 +20,12 @@ cd vela-web
 docker compose up -d --build
 ```
 
+Sau khi ứng dụng khởi động, nạp data mẫu:
+
+```bash
+docker compose exec -e NODE_ENV=development vela-web node --env-file=backend/.env backend/scripts/seed-small.ts
+```
+
 - **Giao diện Web**: [http://localhost:3000](http://localhost:3000) 
 - **Backend API**: [http://localhost:4000](http://localhost:4000)
 
@@ -38,3 +44,4 @@ docker compose down
 - **Học viên**: `student@example.test`
 
 > **Lưu ý**: Trong môi trường Docker Compose mẫu, tính năng xác thực hai lớp qua email (`MFA_REQUIRED=false`) đã được cấu hình sẵn để đăng nhập trực tiếp mà không cần cài đặt máy chủ SMTP.
+
